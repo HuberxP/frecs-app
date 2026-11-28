@@ -1727,14 +1727,14 @@
   /* Hojas para imprimir o pasar a PDF: fuera de la pantalla hasta imprimir */
   .trj-fuera { position: fixed; left: -30000px; top: 0; background: #fff; }
   /* Cada hoja es la carta completa (se imprime sin margen: el navegador no pone su enlace): la tarjeta centrada,
-     «𝐹𝓇𝑒𝒸𝓈! ツ» arriba a la izquierda y «HuberHxH» abajo a la derecha, fuera de la tarjeta */
+     «𝐹𝓇𝑒𝒸𝓈! ツ» arriba a la izquierda y «HxH» abajo a la derecha, fuera de la tarjeta */
   .trj-hoja { position: relative; display: flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; background: #fff; }
   .trj-hoja.pag-h { width: 279.4mm; height: 215.4mm; }
   .trj-hoja.pag-v { width: 215.9mm; height: 278.9mm; }
   .trj-hoja > .trj, .trj-hoja > .mrc { position: relative; flex: none; }
   .trj-mk { position: absolute; line-height: 1; white-space: nowrap; }
   .trj-mk-f { left: 8mm; top: 5mm; font: 700 3.6mm/1 Arial, "Segoe UI Symbol", "Cambria Math", "Noto Sans Math", "Noto Sans Symbols", sans-serif; color: #555; }
-  /* HuberHxH en Ink Free (viene con Windows); donde no está, Patrick Hand, que se parece */
+  /* HxH en Ink Free (viene con Windows); donde no está, Patrick Hand, que se parece */
   .trj-mk-s { right: 8mm; top: 5.4mm; font: 400 2.8mm/1 "Frecs Marcacion", Arial, sans-serif; color: #555; }
   .trj-mk-a { right: 8mm; bottom: 5mm; font: 400 3.4mm/1 "Ink Free", "Patrick Hand", cursive; color: #555; }
   @media print {

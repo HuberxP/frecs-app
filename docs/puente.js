@@ -313,8 +313,8 @@
     return libsPdf;
   }
   const MM = 96 / 25.4;   // px por mm
-  // Marca «HuberHxH» abajo a la derecha de todo lo que se imprime o se comparte (letra Ink Free; donde no está, Patrick Hand)
-  const HXH = { t: "HuberHxH", fam: '"Ink Free", "Patrick Hand", cursive', color: "#555555" };
+  // Marca «HxH» abajo a la derecha de todo lo que se imprime o se comparte (letra Ink Free; donde no está, Patrick Hand)
+  const HXH = { t: "HxH", fam: '"Ink Free", "Patrick Hand", cursive', color: "#555555" };
   async function fuenteHxH() { try { await document.fonts.load('400 20px "Patrick Hand"'); await document.fonts.load('400 20px "Ink Free"'); } catch (e) {} }
   // La marca en un lienzo de alto «px»
   function lienzoHxH(px) {

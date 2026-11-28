@@ -4192,11 +4192,11 @@ function trjAjustar(raiz) {
   });
 }
 // Hojas listas (con la letra ajustada) en un contenedor fuera de la pantalla
-// Cada hoja es la hoja carta completa: la tarjeta centrada, «𝐹𝓇𝑒𝒸𝓈! ツ» arriba a la izquierda y «HuberHxH» (letra Ink Free)
+// Cada hoja es la hoja carta completa: la tarjeta centrada, «𝐹𝓇𝑒𝒸𝓈! ツ» arriba a la izquierda y «HxH» (letra Ink Free)
 // abajo a la derecha, fuera de la tarjeta. Se imprime sin margen para que el navegador no ponga su enlace ni la fecha.
 const TRJ_MK = {
   f: { t: "𝐹𝓇𝑒𝒸𝓈! ツ", fam: 'Arial, "Segoe UI Symbol", "Cambria Math", "Noto Sans Math", "Noto Sans Symbols", sans-serif', peso: 700, mm: 3.6, color: "#555555" },
-  a: { t: "HuberHxH", fam: '"Ink Free", "Patrick Hand", cursive', peso: 400, mm: 3.4, color: "#555555" },
+  a: { t: "HxH", fam: '"Ink Free", "Patrick Hand", cursive', peso: 400, mm: 3.4, color: "#555555" },
   s: { t: "", fam: '"Frecs Marcacion", Arial, sans-serif', peso: 400, mm: 2.8, color: "#555555" } };
 // Sello de los rótulos: solo la fecha y la hora de impresión
 const rtuSello = () => { const d = new Date(); let hh = "", fe = trjDmy(trjHoy()); try { hh = d.toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s+/g, " "); } catch (e) { hh = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; }

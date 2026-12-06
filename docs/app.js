@@ -4222,8 +4222,32 @@ async function trjArmar(htmls, orient, sello) {
   trjAjustar(caja);
   return caja;
 }
-// Imprimir desde la página: solo las hojas, en carta horizontal (tarjetas rojas) o vertical (rótulos y marcación)
+// Imprimir. En el computador se imprime el mismo PDF (con las marcas puestas) desde un marco escondido: al imprimir
+// un PDF el navegador no agrega su fecha, su hora ni el enlace de la página, aunque en la ventana de impresión
+// estén activos «Encabezados y pies de página» o los márgenes no estén en «Predeterminado».
+// En el celular (o si el PDF no se puede armar) se imprime la página, sin margen.
+const trjEsCel = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ""));
 async function trjImprimir(htmls, orient, sello) {
+  if (!trjEsCel()) {
+    toast("Preparando la impresión…", "", 2500);
+    try { return await trjImprimirPdf(htmls, orient, sello); } catch (e) { /* sin el generador de PDF: se imprime la página */ }
+  }
+  return trjImprimirPagina(htmls, orient, sello);
+}
+async function trjImprimirPdf(htmls, orient, sello) {
+  const pdf = await trjPdfDoc(htmls, orient, sello, 3);
+  const viejo = $("#trjMarco"); if (viejo) { try { URL.revokeObjectURL(viejo.dataset.url); } catch (e) {} viejo.remove(); }
+  const url = URL.createObjectURL(pdf.output("blob"));
+  const fr = document.createElement("iframe"); fr.id = "trjMarco"; fr.dataset.url = url; fr.title = "Impresión";
+  fr.style.cssText = "position:fixed;right:0;bottom:0;width:2px;height:2px;border:0;opacity:0.01;pointer-events:none;";
+  await new Promise((ok, mal) => {
+    let listo = false;
+    const t = setTimeout(() => { listo = true; fr.remove(); mal(new Error("tiempo")); }, 15000);
+    fr.onload = () => { if (listo) return; listo = true; clearTimeout(t); setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); ok(); } catch (e) { mal(e); } }, 400); };
+    fr.src = url; document.body.appendChild(fr);
+  });
+}
+async function trjImprimirPagina(htmls, orient, sello) {
   const viejo = $("#trjPrint"); if (viejo) viejo.remove();
   const viejoSt = $("#trjPage"); if (viejoSt) viejoSt.remove();
   const raiz = await trjArmar(htmls, orient, sello); raiz.id = "trjPrint";
@@ -4242,7 +4266,9 @@ function trjCargarLibs() {
   if (!trjLibs) trjLibs = Promise.all([window.html2canvas ? 0 : carga("vendor/html2canvas.min.js"), window.jspdf ? 0 : carga("vendor/jspdf.umd.min.js")]).catch(e => { trjLibs = null; throw e; });
   return trjLibs;
 }
-async function trjPdf(htmls, orient, nombre, sello) {
+// El PDF con una hoja carta por tarjeta: la tarjeta centrada y las marcas (Frecs arriba a la izquierda, sello arriba
+// a la derecha, HxH abajo a la derecha). escala: nitidez de la imagen (más alta para imprimir)
+async function trjPdfDoc(htmls, orient, sello, escala) {
   await trjCargarLibs();
   const caja = await trjArmar(htmls, orient, sello), hoja = orient === "landscape" ? { w: 279.4, h: 215.9 } : { w: 215.9, h: 279.4 };
   try {
@@ -4253,16 +4279,19 @@ async function trjPdf(htmls, orient, nombre, sello) {
     for (let k = 0; k < cards.length; k++) {
       const card = cards[k], w = parseFloat(card.dataset.w), hh = parseFloat(card.dataset.h), clave = htmls[k];
       if (!hechas[clave]) {
-        const lienzo = await window.html2canvas(card, { scale: cards.length > 20 ? 2 : 2.5, backgroundColor: "#ffffff", logging: false, windowWidth: 1400, windowHeight: 1100 });
+        const lienzo = await window.html2canvas(card, { scale: escala || (cards.length > 20 ? 2 : 2.5), backgroundColor: "#ffffff", logging: false, windowWidth: 1400, windowHeight: 1100 });
         hechas[clave] = lienzo.toDataURL("image/jpeg", 0.93);
       }
       if (k) pdf.addPage("letter", orient);
-      pdf.addImage(hechas[clave], "JPEG", (hoja.w - w) / 2, (hoja.h - hh) / 2, w, hh);
-      pdf.addImage(mf.url, "PNG", TRJ_MK_X, TRJ_MK_Y - 0.4, mf.w, mf.h); pdf.addImage(ma.url, "PNG", hoja.w - TRJ_MK_X - ma.w, hoja.h - TRJ_MK_Y + 0.4 - ma.h, ma.w, ma.h);
-      if (ms) pdf.addImage(ms.url, "PNG", hoja.w - TRJ_MK_X - ms.w, TRJ_MK_Y, ms.w, ms.h);
+      pdf.addImage(hechas[clave], "JPEG", (hoja.w - w) / 2, (hoja.h - hh) / 2, w, hh, "c" + Object.keys(hechas).indexOf(clave));
+      pdf.addImage(mf.url, "PNG", TRJ_MK_X, TRJ_MK_Y - 0.4, mf.w, mf.h, "mf"); pdf.addImage(ma.url, "PNG", hoja.w - TRJ_MK_X - ma.w, hoja.h - TRJ_MK_Y + 0.4 - ma.h, ma.w, ma.h, "ma");
+      if (ms) pdf.addImage(ms.url, "PNG", hoja.w - TRJ_MK_X - ms.w, TRJ_MK_Y, ms.w, ms.h, "ms");
     }
-    pdf.save(nombre);
+    return pdf;
   } finally { caja.remove(); }
+}
+async function trjPdf(htmls, orient, nombre, sello) {
+  (await trjPdfDoc(htmls, orient, sello)).save(nombre);
 }
 // Lista de tarjetas guardadas por cada usuario (en Supabase): queda hasta que el usuario las quite.
 // Cada una con sus copias; al final un solo PDF con una tarjeta por página.

@@ -4389,7 +4389,8 @@ const TRJ_TIPOS = {
 };
 function trjEstado() {
   // Por defecto PNC Calidad y por estiba
-  if (!S.trj) S.trj = { tipo: "CALIDAD", modo: "estiba",
+  if (!S.trj) S.trj = ls.getJ("trjForm", null);
+  if (!S.trj || typeof S.trj !== "object" || !S.trj.man) S.trj = { tipo: "CALIDAD", modo: "estiba",
     sku: "", lote: "", sol: "CALIDAD", vence: "", env: "", bloq: "", pallets: "1", sueltas: "", cajas: "", uni: "", copias: "1", man: {} };
   return S.trj;
 }
@@ -4470,7 +4471,7 @@ VISTAS.tarjetas = async (el, p, vigente) => {
   const USUARIO = CAMPOS.filter(f => f.user), AUTOS = CAMPOS.filter(f => !f.user);
   // Pallets, sueltas (bolsillo) y copias en una sola fila
   const FILA = ["trjPa", "trjSu", "trjN"], camposUsuario = USUARIO.filter(f => !FILA.includes(f.id)).map(trjCampo).join("") + `<div class="trj-fila">${USUARIO.filter(f => FILA.includes(f.id)).map(trjCampo).join("")}</div>`;
-  el.innerHTML = cab("TARJETAS ROJAS", "Producto bloqueado: escoge el producto, escribe el lote, la fecha de vencimiento, los pallets y las copias. El tipo de tarjeta y el modo se cambian arriba (toca el recuadro para abrirlo). El solicitante, las fechas de envasado y bloqueo, las cajas y las unidades se calculan solos; para cambiar alguno toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca esta tarjeta ya; GUARDAR la deja en tu lista para generar al final un solo PDF con todas (hoja carta horizontal).") +
+  el.innerHTML = cab("TARJETAS ROJAS", "Producto bloqueado: escoge el producto, escribe el lote, la fecha de vencimiento, los pallets y las copias. El tipo de tarjeta y el modo se cambian arriba (toca el recuadro para abrirlo). El solicitante, las fechas de envasado y bloqueo, las cajas y las unidades se calculan solos; para cambiar alguno toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca esta tarjeta ya; GUARDAR la deja en tu lista para generar al final un solo PDF con todas (hoja carta horizontal). Lo escrito se queda después de imprimir o guardar, aunque cambies el producto; LIMPIAR DATOS lo borra (no borra las guardadas).") +
     `<div class="trj-wrap"><div class="card trj-form">
       <button type="button" class="trj-sel-b" id="trjSelB" aria-expanded="false" aria-controls="trjSel"></button>
       <div class="trj-sel hidden" id="trjSel">
@@ -4484,7 +4485,7 @@ VISTAS.tarjetas = async (el, p, vigente) => {
       <div class="trj-g">${camposUsuario}</div>
       <button type="button" class="trj-mas-b" id="trjMasB" aria-expanded="false" aria-controls="trjMas"></button>
       <div class="trj-mas hidden" id="trjMas"><div class="trj-g">${AUTOS.map(trjCampo).join("")}</div></div>
-      <div class="trj-btns"><button class="btn trj-b-imp" id="trjImp">IMPRIMIR</button><button class="btn trj-b-gua" id="trjOk">GUARDAR</button><button class="btn trj-b-lim" id="trjNue" title="Empezar otra tarjeta">LIMPIAR</button></div>
+      <div class="trj-btns"><button class="btn trj-b-imp" id="trjImp">IMPRIMIR</button><button class="btn trj-b-gua" id="trjOk">GUARDAR</button><button class="btn trj-b-lim" id="trjNue" title="Borra lo escrito en el formulario (no las tarjetas guardadas)">LIMPIAR DATOS</button></div>
       <div class="trj-cola" id="trjCola"></div>
     </div><div class="trj-prev-w"><div class="trj-prev" id="trjPrev"></div></div></div>`;
   let a = null, tPrev = 0;
@@ -4502,6 +4503,7 @@ VISTAS.tarjetas = async (el, p, vigente) => {
   $("#trjSelB", el).onclick = () => { S.trjSelAb = !S.trjSelAb; pintarSel(); };
   const pintar = desde => {
     a = trjCalcular(t);
+    ls.setJ("trjForm", t);   // lo escrito se queda (también si se recarga la página) hasta LIMPIAR DATOS
     const T = TRJ_TIPOS[t.tipo];
     pintarSel(); pintarMas();
     $$("#trjT [data-tt]", el).forEach(b => b.classList.toggle("on", b.dataset.tt === t.tipo));
@@ -4517,21 +4519,22 @@ VISTAS.tarjetas = async (el, p, vigente) => {
   // Al tocar el producto se cierra el recuadro de tipo y modo
   $("#trjP", el).addEventListener("focus", () => { if (S.trjSelAb) { S.trjSelAb = false; pintarSel(); } });
   $("#trjM", el).onclick = e => { const b = e.target.closest("[data-tm]"); if (!b) return; t.modo = b.dataset.tm; if (t.modo === "estiba") { t.pallets = "1"; t.sueltas = ""; } delete t.man.cajas; delete t.man.uni; pintar(); };
-  // Otro producto: se borra lo escrito (lote, fechas, pallets, copias); quedan el tipo, el modo y el solicitante
+  // Otro producto: lo escrito se queda (solo se recalculan los datos automáticos); para empezar de cero, LIMPIAR DATOS
   autoSku($("#trjP", el), c => {
-    if (c.sku !== t.sku) Object.assign(t, { sku: c.sku, lote: "", vence: "", env: "", bloq: "", pallets: "1", sueltas: "", cajas: "", uni: "", copias: "1", man: {} });
+    if (c.sku !== t.sku) Object.assign(t, { sku: c.sku, man: {} });
     pintar();
   }, { max: 20 });
   alLimpiar($("#trjP", el), () => { t.sku = ""; pintar(); });
   trjEnlazar(el, CAMPOS, t, pintar);
-  $("#trjNue", el).onclick = () => { S.trj = null; const n = trjEstado(); n.tipo = t.tipo; n.modo = t.modo; ir("tarjetas"); };
+  // LIMPIAR DATOS: borra lo escrito en el formulario (no la lista de guardadas); quedan el tipo y el modo
+  $("#trjNue", el).onclick = () => { S.trj = null; ls.del("trjForm"); const n = trjEstado(); n.tipo = t.tipo; n.modo = t.modo; ls.setJ("trjForm", n); ir("tarjetas"); };
   // Imprimir ya esta tarjeta (con sus copias)
   $("#trjImp", el).onclick = () => {
     if (!a.c) toast("Tarjeta en blanco (sin producto)", "", 3000);
     const pg = trjHtml(trjDatos(t, a));
     trjImprimir(Array.from({ length: Math.max(1, Math.min(50, trjEnt(t.copias) || 1)) }, () => pg), "landscape");
   };
-  // Guardar: queda en la lista y el formulario sigue con el mismo producto para la siguiente
+  // Guardar: queda en la lista y el formulario sigue con todo lo escrito (para borrarlo, LIMPIAR DATOS)
   $("#trjOk", el).onclick = async () => {
     if (!a.c) { toast("Escoge el producto.", "warn"); $("#trjP", el).focus(); return; }
     if (!String(t.lote || "").trim() && !String(t.vence || "").trim()) { toast("Escribe el lote y la fecha de vencimiento.", "warn"); return; }
@@ -4539,9 +4542,8 @@ VISTAS.tarjetas = async (el, p, vigente) => {
     try { await cola.agregar(Object.assign(trjDatos(t, a), { modo: t.modo }), t.copias); }
     catch (er) { ocupado(btn, false); toast(er.message, "bad", 6000); return; }
     ocupado(btn, false);
-    toast("Tarjeta guardada", "ok", 2000);
-    t.lote = ""; t.vence = ""; t.copias = "1"; t.man = {}; if (t.modo === "bolsillo") { t.pallets = "1"; t.sueltas = ""; }
-    pintar(); $("#trjL", el).focus();
+    toast("Tarjeta guardada · los datos siguen escritos (LIMPIAR DATOS para empezar otra)", "ok", 3500);
+    pintar();
   };
   trjAlCambiarTamano("tarjetas", previa);
   pintar();
@@ -4666,11 +4668,21 @@ async function vistaRotulos(el, p, vigente, entrada) {
         <label class="field trj-f trj-in"><span>PLACA DEL VEHÍCULO</span><input type="text" id="rtPl" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><small class="trj-h" id="rtPlH"></small></label>
         <label class="field trj-f trj-in"><span>VERIFICADOR</span><select id="rtVf"><option value="">CARGANDO…</option></select><small class="trj-h" id="rtVfH"></small></label></div>
       <div class="rt-vh small" id="rtVh"></div>
+      <div class="rt-falta hidden" id="rtFalta" role="alert"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>`
-      : `<div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
+      : `<div class="rt-falta hidden" id="rtFalta" role="alert"></div>
+      <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`}
     </div><div class="trj-prev-w"><div class="trj-prev" id="rtPrev"></div></div></div>`;
   let a = null, tPrev = 0;
+  // Lo que falta para imprimir: recuadro rojo con letra negra junto a los botones (se quita al escribir)
+  const falta = (msg, foco) => {
+    const b = $("#rtFalta", el); b.textContent = "⚠️ " + msg; b.classList.remove("hidden");
+    clearTimeout(b._t); b._t = setTimeout(() => b.classList.add("hidden"), 10000);
+    if (foco) foco.focus();
+  };
+  el.addEventListener("input", () => { const b = $("#rtFalta", el); if (b) b.classList.add("hidden"); });
+  el.addEventListener("change", e => { const b = $("#rtFalta", el); if (b && e.target.tagName === "SELECT") b.classList.add("hidden"); });
   const copias = () => Math.max(0, Math.min(50, trjEnt(t.copias) || 0));
   const cola = entrada ? null : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(Object.assign({ chk: "rot" }, x.d)),
     etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">ESTIBA #${h(x.d.val)} · VENCE ${h(trjDmy(x.d.fVen) || "—")}</span>` });
@@ -4697,8 +4709,8 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Sin producto: se imprime el rótulo en blanco (las copias que diga, o 1)
   const enBlanco = () => { const n = Math.max(1, Math.min(50, trjEnt(entrada ? t.n : t.copias) || 1)); toast(`Rótulo en blanco${n > 1 ? ` × ${n}` : ""}${entrada ? " (no se registra entrada)" : ""}`, "", 3000); const se = rtuSello(), pg = marcaHtml(conPie(rtuDatos(t, a, 0, entrada), "", se)); trjImprimir(Array.from({ length: n }, () => pg), "portrait", se); };
   const listo = () => {
-    if (!a.c) { toast("Escoge el producto.", "warn"); $("#rtPr", el).focus(); return false; }
-    if (!entrada && !copias()) { toast("Escribe cuántas copias.", "warn"); $("#rtN", el).focus(); return false; }
+    if (!a.c) { falta("Escoge el producto.", $("#rtPr", el)); return false; }
+    if (!entrada && !copias()) { falta("Escribe cuántas copias.", $("#rtN", el)); return false; }
     if (!t.vence) toast("Ojo: no pusiste la fecha de vencimiento.", "warn", 3500);
     return true;
   };
@@ -4755,12 +4767,12 @@ async function vistaRotulos(el, p, vigente, entrada) {
     avisoPlaca();
     $("#rtImp", el).onclick = async () => {
       if (!a.c) return enBlanco();
-      if (!t.vence) { toast("Escribe la fecha de vencimiento.", "warn"); return; }
+      if (!t.vence) { falta("Escribe la fecha de vencimiento.", $("#rtV", el).parentNode.querySelector(".fecha-txt") || $("#rtV", el)); return; }
       const n = numN();
-      if (!n) { toast("Escribe cuántas copias (una por estiba).", "warn"); $("#rtN", el).focus(); return; }
+      if (!n) { falta("Escribe cuántas copias (una por estiba).", $("#rtN", el)); return; }
       const vh = rteVh(), placa = placaN(vh.placa);
-      if (!placaOk(placa)) { toast("Escribe la placa del vehículo (ej: ABC123).", "warn"); pl.focus(); return; }
-      if ((S.verifs || []).length && !vh.verif) { toast("Escoge el verificador.", "warn"); vf.focus(); return; }
+      if (!placaOk(placa)) { falta(placa ? "Revisa la placa del vehículo (ej: ABC123)." : "Escribe la placa del vehículo (ej: ABC123).", pl); return; }
+      if ((S.verifs || []).length && !vh.verif) { falta("Escoge el verificador.", vf); return; }
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
       const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: vh.verif || "" };

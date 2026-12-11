@@ -1728,10 +1728,12 @@
   .mrc.con-pie .mrc-venc { height: 33mm; }
   .mrc-pie { flex: none; display: flex; justify-content: space-between; gap: 3mm; margin: -1mm 9mm 0; font-size: 3.4mm; line-height: 1.1; white-space: nowrap; }
   .mrc-pie b { font-weight: 700; }
-  .mrc-pv { font-weight: 400; font-family: "Fira Code", monospace; }
-  .mrc-pr { display: inline-block; width: 24mm; border-bottom: .25mm solid #000; vertical-align: baseline; }
+  .mrc-pv { font-weight: 400; }
+  .mrc-pc .mrc-pv { letter-spacing: .08em; }
   .rt-t1 { margin-top: 2px; }
-  .rt-t1 select { width: 100%; }
+  /* Verificador: fondo de otro color para que se distinga de la placa */
+  .rt-t1 select { width: 100%; background: #dbe7ff !important; color: #0b1f4d !important; border-color: #7aa2f7 !important; font-weight: 700; }
+  .rt-t1 select:disabled { background: #e5e7eb !important; color: #6b7280 !important; border-color: #c3ccd8 !important; }
   .mrc-venc { flex: none; height: 38mm; margin: 0 8mm; display: flex; align-items: center; overflow: hidden; font-size: 24mm; font-weight: 700; padding: 0 4mm; }
   /* Hojas para imprimir o pasar a PDF: fuera de la pantalla hasta imprimir */
   .trj-fuera { position: fixed; left: -30000px; top: 0; background: #fff; }

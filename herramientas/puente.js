@@ -594,6 +594,22 @@
         webEntradaAnular: a => ["entrada_anular", { p_id: Number(a[1]), p_motivo: String(a[2] || "") }],
         webEntradaRevisar: a => ["entrada_revisar", { p_id: Number(a[1]), p_nota: String(a[2] || "") }]
       };
+      // Verificadores (código corto: solo quien tiene el permiso consulta código → nombre) y seguimiento de rotación
+      const VERF = {
+        webVerifPuedo: a => ["verificador_puedo", {}],
+        webVerificadores: a => ["verificadores_activos", {}],
+        webVerifAdmin: a => ["verificadores_admin", {}],
+        webVerifCrear: a => ["verificador_crear", { p_nombre: String(a[1] || "") }],
+        webVerifActivo: a => ["verificador_activo", { p_id: Number(a[1]), p_activo: a[2] === true }],
+        webVerifPermiso: a => ["verificador_permiso", { p_nombre: String(a[1] || ""), p_permiso: a[2] === true }],
+        webVerifConsultar: a => ["verificador_consultar", { p_codigo: String(a[1] || "") }],
+        webVerifConsultas: a => ["verificador_consultas_listar", {}],
+        webRotacion: a => ["rotacion_listar", {}],
+        webRotacionAgregar: a => ["rotacion_agregar", { p_sku: String(a[1] || "") }],
+        webRotacionQuitar: a => ["rotacion_quitar", { p_sku: String(a[1] || "") }],
+        webRotacionGuardar: a => ["rotacion_guardar", { p_sku: String(a[1] || ""), p_datos: a[2] || {} }]
+      };
+      if (VERF[fn]) { const [f, p] = VERF[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }
       if (ENTR[fn]) { const [f, p] = ENTR[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }
       if (TRJC[fn]) { const [f, p] = TRJC[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }
       if (TAREAS[fn]) { const [f, p] = TAREAS[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }

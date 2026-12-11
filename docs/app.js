@@ -31,7 +31,8 @@ const NAV = [
     { id: "tarjetas", ic: "🟥", t: "Tarjetas rojas", web: true },
     { id: "rotulos", ic: "🏷️", t: "Rótulos bodega", web: true },
     { id: "rotentrada", ic: "📥", t: "Rótulos para T1", web: true },
-    { id: "rotular", ic: "🗂️", t: "Marcación bodegas", rol: "validador" } ] },
+    { id: "rotular", ic: "🗂️", t: "Marcación bodegas", rol: "validador" },
+    { id: "verifcodigo", ic: "🔎", t: "Consultar verificador", web: true, perm: "verCod" } ] },
   { g: "Operación", items: [
     { id: "actualizar", ic: "✍️", t: "Actualizar módulos", rol: "validador" },
     { id: "stock", ic: "📡", t: "Stock por SKU" },
@@ -59,6 +60,7 @@ const NAV = [
     { id: "mezclados", ic: "🔀", t: "Módulos con 2+ SKUs" },
     { id: "infiltrados", ic: "👻", t: "Infiltrados" } ] },
   { g: "Gestión", items: [
+    { id: "rotacion", ic: "🐢", t: "Seguimiento de rotación", web: true, rol: "validador" },
     { id: "resumen", ic: "📊", t: "Resumen gerencial" },
     { id: "pocos", ic: "🧯", t: "Pocos (bajo el mínimo)" },
     { id: "limbo", ic: "🌫️", t: "Limbo (sin SKU)" } ] },
@@ -73,6 +75,7 @@ const NAV = [
     { id: "reportes", ic: "📄", t: "PDFs" } ] },
   { g: "Administración", rol: "administrador", items: [
     { id: "usuarios", ic: "👥", t: "Usuarios y PIN" },
+    { id: "verificadores", ic: "🪪", t: "Verificadores (códigos)", web: true },
     { id: "skus", ic: "🗃️", t: "Productos (hoja Sku)" },
     { id: "canales", ic: "🚦", t: "Canales (días mínimos)" },
     { id: "capacidad", ic: "🧱", t: "Capacidad de bodega" },
@@ -136,7 +139,9 @@ const vistaDefecto = (id, rol) => ROLES_VERIF.has(rol) ? (VERIF_VISTAS.has(id) |
 function vistaPermitida(id, rol, cfg) {
   rol = rol || (S.usuario && S.usuario.rol); if (!rol) return false;
   // Las secciones que viven solo en Supabase (p. ej. Tareas) no salen en la versión de Apps Script
-  { const [, it] = itemNav(id); if (it && it.web && !window.FRECS_WEB) return false; }
+  { const [, it] = itemNav(id); if (it && it.web && !window.FRECS_WEB) return false;
+    // Secciones por permiso de la persona (no por rol): p. ej. consultar códigos de verificador
+    if (it && it.perm) return !!S[it.perm]; }
   if (rol === "administrador" && SIEMPRE_ADMIN.has(id)) return true;
   if (!rolAlcanza(id, rol)) return false;
   const o = (cfg || S.vistasRol || {})[rol];
@@ -587,7 +592,7 @@ const campoAuto = (id, ph, val) => `<label class="field"><span>Producto (nombre 
 
 // ---------- ingreso con nombre + PIN ----------
 function mostrarLogin(msg) {
-  S.tk = ""; ls.del("tk");
+  S.tk = ""; ls.del("tk"); S.verCod = false; ls.del("verCod");
   $("#login").classList.remove("hidden");
   const body = $("#loginBody");
   body.innerHTML = loader("Conectando…");
@@ -4532,13 +4537,18 @@ VISTAS.tarjetas = async (el, p, vigente) => {
 // TARJETA DE MARCACIÓN (carta vertical): la usan los rótulos (una por estiba) y la marcación de bodega
 // (una por módulo, desde la sección Marcación bodegas)
 // =====================================================================
+// Chulito de quién imprimió el rótulo: Rotador (Rótulos bodega: rerotulación) o Verificador (Rótulos para T1)
+const MRC_CHK = `<svg class="mrc-chk" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.8l5.6 5.4L20.8 5.6" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Pie de los rótulos de T1 (debajo de la fecha grande): placa, fecha y hora de impresión y código del verificador
+const mrcPie = p => { const v = x => x ? `<span class="mrc-pv">${h(x)}</span>` : `<span class="mrc-pv mrc-pr"></span>`;
+  return `<div class="mrc-pie"><span><b>PLACA VH:</b> ${v(p.placa)}</span><span><b>IMPRESO:</b> ${v(p.impreso)}</span><span><b>VERIFICADOR:</b> ${v(p.verif)}</span></div>`; };
 function marcaHtml(d) {
   const P = TRJ_PAG.V;
   const caja = (cls, txt) => `<div class="mrc-box ${cls}"><span class="fit">${h(txt === null || txt === undefined ? "" : txt)}</span></div>`;
   const k4 = (l, v) => `<div class="mrc-k"><div class="mrc-lab">${h(l)}</div>${caja("mrc-big", v)}</div>`;
   const dim = (l, v) => `<div class="mrc-dk"><div class="mrc-lab">${h(l)}</div>${caja("mrc-dv", v)}</div>`;
   const fe = (l, v) => `<div class="mrc-f"><div class="mrc-fl">${h(l)}</div>${caja("mrc-fv", trjDma(v))}</div>`;
-  return `<div class="mrc" data-w="${P.w}" data-h="${P.h}" style="width:${P.w}mm;height:${P.h}mm">
+  return `<div class="mrc${d.pie ? " con-pie" : ""}" data-w="${P.w}" data-h="${P.h}" style="width:${P.w}mm;height:${P.h}mm">
     <div class="mrc-cab"><div class="mrc-cod"><div>06-003216</div><div>Actualización: 04</div><div>1/1/2025</div><div>Página 1 de 1</div></div>
       <div class="mrc-tit"><div class="mrc-t1">TARJETA DE MARCACION</div><div class="mrc-t2">ITAGÜÍ</div></div>
       <div class="mrc-logo"><img src="vendor/marcacion-logo.png" alt=""></div></div>
@@ -4547,8 +4557,8 @@ function marcaHtml(d) {
       <div class="mrc-dim"><div class="mrc-diml">DIMENSIONES DEL LOTE:</div>${dim("ANCHO", trjN(d.ancho))}${dim("ALTO", trjN(d.alto))}${dim("LARGO", trjN(d.largo))}</div></div>
     <div class="mrc-red"><div class="mrc-dma"><span></span><div><span>Día</span><span>Mes</span><span>Año</span></div></div>
       ${fe("FECHA DE ENVASADO", d.fEnv || d.fProd)}${fe(d.lblRec || "FECHA DE RECIBO", d.fRec)}${fe("FECHA LIMITE DE DESPACHO", d.fLim)}${fe("FECHA DE VENCIMIENTO", d.fVen)}</div>
-    <div class="mrc-firm"><div>Verificador</div><div class="mrc-nom">${h(trjMay(d.verif))}</div><div>Rotador</div><div class="mrc-nom">${h(trjMay(d.rotad))}</div></div>
-    <div class="mrc-red mrc-venc"><span class="fit">${h(trjDma(d.fVen))}</span></div>
+    <div class="mrc-firm"><div>Verificador</div><div class="mrc-nom">${h(trjMay(d.verif))}${d.chk === "ver" ? MRC_CHK : ""}</div><div>Rotador</div><div class="mrc-nom">${h(trjMay(d.rotad))}${d.chk === "rot" ? MRC_CHK : ""}</div></div>
+    <div class="mrc-red mrc-venc"><span class="fit">${h(trjDma(d.fVen))}</span></div>${d.pie ? mrcPie(d.pie) : ""}
   </div>`;
 }
 // Marcación de bodega: un módulo de la rotulación → su tarjeta
@@ -4573,7 +4583,7 @@ function marcaDeModulo(it, rot) {
 // =====================================================================
 function rtuEstado(entrada) {
   const k = entrada ? "rte" : "rtu";
-  if (!S[k]) S[k] = { sku: "", vence: "", copias: "", n: "", cpe: "", total: "", fp: "", fr: "", fl: "", man: {} };
+  if (!S[k]) S[k] = { sku: "", vence: "", copias: "", n: "", cpe: "", total: "", fp: "", fr: "", fl: "", placa: "", verif: "", man: {} };
   return S[k];
 }
 function rtuCalcular(t) {
@@ -4592,13 +4602,17 @@ function rtuCalcular(t) {
   if (c) { if (!vida) a.falta.push("VIDA ÚTIL"); if (!cpe) a.falta.push("CANT X ESTIBAS"); if (t2 === null) a.falta.push("DÍAS DE T2"); }
   return a;
 }
-// Los rótulos salen con Verificador y Rotador en blanco; quién y cuándo se imprimió va en el sello de arriba a la derecha
+// Los rótulos salen con Verificador y Rotador sin nombre; quién y cuándo se imprimió va en el sello de arriba a la derecha.
+// Chulito: en Rotador si salió de Rótulos bodega (rerotulación), en Verificador si salió de Rótulos para T1.
 // Sin producto sale el rótulo en blanco (para llenarlo a mano): solo lo que el usuario haya escrito
 const rtuDatos = (t, a, val, entrada) => a.c
   ? { prod: trjMay(a.c.prod), sku: a.c.sku, etq: "ESTIBA #", val: val || 1, cpe: a.cpe, est: 1, total: a.total, ancho: 1, alto: 1, largo: 1,
-      fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: a.fr, fLim: a.fl, fVen: t.vence, verif: "", rotad: "" }
+      fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: a.fr, fLim: a.fl, fVen: t.vence, verif: "", rotad: "", chk: entrada ? "ver" : "rot" }
   : { prod: "", sku: "", etq: "ESTIBA #", val: "", cpe: a.cpe, est: "", total: a.total, ancho: "", alto: "", largo: "",
-      fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: t.man.fr ? a.fr : "", fLim: a.fl, fVen: t.vence, verif: "", rotad: "" };
+      fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: t.man.fr ? a.fr : "", fLim: a.fl, fVen: t.vence, verif: "", rotad: "", chk: entrada ? "ver" : "rot" };
+// Placa como se guarda: solo letras y números, en mayúscula
+const placaN = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+const placaOk = x => /^[A-Z0-9]{5,7}$/.test(x) && /[A-Z]/.test(x) && /[0-9]/.test(x);
 VISTAS.rotulos = (el, p, vigente) => vistaRotulos(el, p, vigente, false);
 VISTAS.rotentrada = (el, p, vigente) => vistaRotulos(el, p, vigente, true);
 async function vistaRotulos(el, p, vigente, entrada) {
@@ -4619,7 +4633,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Visibles: producto, vencimiento, cajas por estiba y copias (en T1 una copia = una estiba). Lo demás va en «CAMBIAR DATOS AUTOMÁTICOS»
   const USUARIO = CAMPOS.filter(f => f.user || f.vis), AUTOS = CAMPOS.filter(f => !f.user && !f.vis);
   el.innerHTML = (entrada
-    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) y salen tantos rótulos como estibas (todos con ESTIBA # 1), con la fecha y la hora de impresión arriba a la derecha de la hoja. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega».")
+    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) y salen tantos rótulos como estibas (todos con ESTIBA # 1), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
     : cab("RÓTULOS BODEGA", "Para imprimir o reimprimir rótulos (no registra entradas ni lleva nombre): escoge el producto, la fecha de vencimiento y las copias (obligatorio). Las cajas por estiba salen de la hoja Sku y se pueden cambiar ahí mismo; las fechas se calculan solas (envasado = vencimiento menos la vida útil, recibo = hoy); si quieres cambiar alguna, toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca este rótulo ya; GUARDAR lo deja en tu lista para generar al final un solo PDF con todos (hoja carta vertical).")) +
     `<div class="trj-wrap trj-v"><div class="card trj-form">
       <div class="trj-f trj-in">${campoAuto("rtPr", "NOMBRE O SKU", c0 ? `${c0.sku} · ${c0.prod}` : "")}</div>
@@ -4628,16 +4642,21 @@ async function vistaRotulos(el, p, vigente, entrada) {
       <button type="button" class="trj-mas-b" id="rtMasB" aria-expanded="false" aria-controls="rtMas"></button>
       <div class="trj-mas hidden" id="rtMas"><div class="trj-g">${AUTOS.map(trjCampo).join("")}</div>
         <div class="small muted">DIMENSIONES DEL LOTE: ANCHO 1 · ALTO 1 · LARGO 1</div></div>
-      ${entrada ? `<div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>`
+      ${entrada ? `<div class="trj-fila rt-t1">
+        <label class="field trj-f trj-in"><span>PLACA DEL VEHÍCULO</span><input type="text" id="rtPl" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><small class="trj-h" id="rtPlH"></small></label>
+        <label class="field trj-f trj-in"><span>VERIFICADOR</span><select id="rtVf"><option value="">CARGANDO…</option></select><small class="trj-h" id="rtVfH"></small></label></div>
+      <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>`
       : `<div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`}
     </div><div class="trj-prev-w"><div class="trj-prev" id="rtPrev"></div></div></div>`;
   let a = null, tPrev = 0;
   const copias = () => Math.max(0, Math.min(50, trjEnt(t.copias) || 0));
-  const cola = entrada ? null : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(x.d),
+  const cola = entrada ? null : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(Object.assign({ chk: "rot" }, x.d)),
     etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">ESTIBA #${h(x.d.val)} · VENCE ${h(trjDmy(x.d.fVen) || "—")}</span>` });
   const numN = () => { const n = trjEnt(t.n); return n && n > 0 ? Math.min(200, n) : 0; };
-  const previa = () => trjPrevia($("#rtPrev", el), marcaHtml(rtuDatos(t, a, 1, entrada)));
+  // En T1 la vista previa ya trae el pie (el código del verificador sale al imprimir)
+  const conPie = (d, cod, sello) => entrada ? Object.assign(d, { pie: { placa: placaN(t.placa), impreso: sello || "", verif: cod || "" } }) : d;
+  const previa = () => trjPrevia($("#rtPrev", el), marcaHtml(conPie(rtuDatos(t, a, 1, entrada), t.verif ? "••••" : "", "AL IMPRIMIR")));
   const pintarMas = trjMas(el, "rtMasB", "rtMas", AUTOS, t, entrada ? "rteMas" : "rtuMas");
   const pintar = desde => {
     a = rtuCalcular(t);
@@ -4655,7 +4674,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   trjEnlazar(el, CAMPOS, t, pintar);
   $("#rtNue", el).onclick = () => { S[entrada ? "rte" : "rtu"] = null; ir(vista); };
   // Sin producto: se imprime el rótulo en blanco (las copias que diga, o 1)
-  const enBlanco = () => { const n = Math.max(1, Math.min(50, trjEnt(entrada ? t.n : t.copias) || 1)); toast(`Rótulo en blanco${n > 1 ? ` × ${n}` : ""}${entrada ? " (no se registra entrada)" : ""}`, "", 3000); const pg = marcaHtml(rtuDatos(t, a)); trjImprimir(Array.from({ length: n }, () => pg), "portrait", rtuSello()); };
+  const enBlanco = () => { const n = Math.max(1, Math.min(50, trjEnt(entrada ? t.n : t.copias) || 1)); toast(`Rótulo en blanco${n > 1 ? ` × ${n}` : ""}${entrada ? " (no se registra entrada)" : ""}`, "", 3000); const se = rtuSello(), pg = marcaHtml(conPie(rtuDatos(t, a, 0, entrada), "", se)); trjImprimir(Array.from({ length: n }, () => pg), "portrait", se); };
   const listo = () => {
     if (!a.c) { toast("Escoge el producto.", "warn"); $("#rtPr", el).focus(); return false; }
     if (!entrada && !copias()) { toast("Escribe cuántas copias.", "warn"); $("#rtN", el).focus(); return false; }
@@ -4677,15 +4696,37 @@ async function vistaRotulos(el, p, vigente, entrada) {
     };
   } else {
     // Imprimir y registrar: un rótulo por estiba (N copias iguales; «ESTIBA #» siempre 1). Si hace poco se registró una igual, se pregunta.
-    const imprimir = n => trjImprimir(Array.from({ length: n }, () => marcaHtml(rtuDatos(t, a, 1, true))), "portrait", rtuSello());
+    const imprimir = (n, cod) => { const se = rtuSello(), pg = marcaHtml(conPie(rtuDatos(t, a, 1, true), cod, se)); trjImprimir(Array.from({ length: n }, () => pg), "portrait", se); };
+    // Placa y verificador: quedan escritos para el siguiente producto del mismo vehículo (LIMPIAR los borra)
+    const pl = $("#rtPl", el), vf = $("#rtVf", el);
+    pl.value = t.placa || "";
+    const avisoPlaca = () => { const x = placaN(t.placa); $("#rtPlH", el).textContent = !x ? "" : placaOk(x) ? "" : "REVISA LA PLACA (EJ: ABC123)"; };
+    pl.addEventListener("input", () => { t.placa = pl.value; avisoPlaca(); clearTimeout(tPrev); tPrev = setTimeout(previa, 150); });
+    pl.addEventListener("blur", () => { const x = placaN(pl.value); if (x) { pl.value = x; t.placa = x; } avisoPlaca(); });
+    const pintarVerifs = l => {
+      S.verifs = Array.isArray(l) ? l : [];
+      if (t.verif && !S.verifs.some(v => String(v.id) === String(t.verif))) t.verif = "";
+      vf.innerHTML = S.verifs.length ? `<option value="">ESCOGE EL VERIFICADOR</option>` + S.verifs.map(v => `<option value="${h(v.id)}" ${String(v.id) === String(t.verif) ? "selected" : ""}>${h(trjMay(v.nombre))}</option>`).join("")
+        : `<option value="">SIN VERIFICADORES</option>`;
+      vf.disabled = !S.verifs.length;
+      $("#rtVfH", el).textContent = S.verifs.length ? "" : puede("administrador") ? "AGRÉGALOS EN ADMINISTRACIÓN → VERIFICADORES" : "EL ADMINISTRADOR LOS AGREGA";
+      if (a) previa();
+    };
+    vf.onchange = () => { t.verif = vf.value; previa(); };
+    if (S.verifs) pintarVerifs(S.verifs);
+    api("webVerificadores").then(l => { if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });
+    avisoPlaca();
     $("#rtImp", el).onclick = async () => {
       if (!a.c) return enBlanco();
       if (!t.vence) { toast("Escribe la fecha de vencimiento.", "warn"); return; }
       const n = numN();
       if (!n) { toast("Escribe cuántas copias (una por estiba).", "warn"); $("#rtN", el).focus(); return; }
+      const placa = placaN(t.placa);
+      if (!placaOk(placa)) { toast("Escribe la placa del vehículo (ej: ABC123).", "warn"); pl.focus(); return; }
+      if ((S.verifs || []).length && !t.verif) { toast("Escoge el verificador.", "warn"); vf.focus(); return; }
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
-      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null };
+      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: t.verif || "" };
       const btn = $("#rtImp", el); ocupado(btn, true, "REGISTRANDO…");
       let r;
       try { r = await api("webEntradaRegistrar", datos, false); }
@@ -4696,19 +4737,19 @@ async function vistaRotulos(el, p, vigente, entrada) {
         const c = abrirModal(`<h3>¿Es otra entrada?</h3><p>Hace <b>${min} min</b> <b>${h(x.por)}</b> registró este mismo producto con la misma fecha de vencimiento: <b>${h(x.sku)} · ${h(x.prod)}</b>, vence ${h(trjDmy(x.vence))}, <b>${fm(x.est)} estibas</b>.</p>
           <p class="small muted">Si es la misma (se dañó un rótulo o no salió), solo reimprime: no se cuenta doble.</p>
           <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn" id="reSolo">Solo reimprimir</button><button class="btn trj-b-imp" id="reOtra">Es otra entrada: registrar</button></div>`);
-        $("#reSolo", c).onclick = () => { cerrarModal(true); imprimir(n); };
+        $("#reSolo", c).onclick = () => { cerrarModal(true); imprimir(n, r.verif); };
         $("#reOtra", c).onclick = async () => {
           const b2 = $("#reOtra", c); ocupado(b2, true);
-          try { await api("webEntradaRegistrar", datos, true); ocupado(b2, false); cerrarModal(true); registrada(n); }
+          try { const r2 = await api("webEntradaRegistrar", datos, true); ocupado(b2, false); cerrarModal(true); registrada(n, r2 && r2.verif); }
           catch (er) { ocupado(b2, false); toast(er.message, "bad", 6000); }
         };
         return;
       }
-      registrada(n);
+      registrada(n, r && r.verif);
     };
-    const registrada = n => {
+    const registrada = (n, cod) => {
       toast(`Entrada registrada: ${n} ${n === 1 ? "estiba" : "estibas"}`, "ok", 3000);
-      imprimir(n);
+      imprimir(n, cod);
       t.vence = ""; t.n = ""; t.man = {};
       pintar();
     };
@@ -4717,6 +4758,343 @@ async function vistaRotulos(el, p, vigente, entrada) {
   pintar();
   try { if (document.fonts) document.fonts.ready.then(() => { if (S.vista === vista) previa(); }); } catch (e) {}
 }
+
+// =====================================================================
+// SEGUIMIENTO DE ROTACIÓN: productos que no salen (p. ej. bloqueados en SAP y que no se piden en facturación).
+// Una hoja por producto, pensada para mostrar a los administrativos (y mandar como imagen por WhatsApp):
+//   · semáforo, existencias, primer vencimiento, días en bodega, último pedido en facturación
+//   · hasta cuándo puede salir por cada canal (vencimiento − días mínimos) en una línea de tiempo
+//   · lotes del WMS (cantidades ajustables a mano: quedan marcadas con ✎ y el valor del WMS)
+//   · historial: foto diaria del WMS desde que el producto entró a la lista, entradas (Rótulos para T1)
+//   · motivo (por qué no sale) y lo que se pide
+// =====================================================================
+const ROT_CAN = ["T1", "T2", "KA"];
+const rotDias = (a, b) => Math.round((tV(b) - tV(a)) / 864e5);
+const rotDmy = iso => trjDmy(iso) || "—";
+const rotPct = (a, b) => a ? Math.round((b - a) / a * 100) : 0;
+// Todo lo de un producto vigilado, con el inventario que ya tiene la página
+function rotArmar(x, hoy) {
+  const c = trjCat(x.sku) || { sku: x.sku, prod: x.sku };
+  const filas = (S.inv || []).filter(i => i.s === x.sku && i.fis);
+  const f0 = filas[0];
+  const min = f0 && f0.min ? f0.min : { T1: trjNum(c.t1), T2: trjT2(c), KA: trjNum(c.ka) };
+  const cpe = trjNum(c.cantEst) || (f0 && f0.cpe) || null, vida = trjNum(c.vida);
+  const aj = (x.ajustes && x.ajustes.lotes) || {};
+  const grupos = {};
+  filas.forEach(i => {
+    const k = i.v || "";
+    const g = grupos[k] || (grupos[k] = { v: k, c: 0, e: 0, mods: [], bloq: [], cand: [] });
+    g.c += Number(i.c) || 0; g.e += Number(i.e) || 0;
+    if (!g.mods.includes(i.m)) g.mods.push(i.m);
+    if (!i.disp) { const t = String(i.est || "BLOQUEADO").trim(); if (!g.bloq.includes(t)) g.bloq.push(t); if (i.cand && !g.cand.includes(i.cand)) g.cand.push(i.cand); }
+  });
+  const lotes = Object.values(grupos).sort((a, b) => tV(a.v) - tV(b.v)).map(g => {
+    const a = aj[g.v] && aj[g.v].c !== undefined && aj[g.v].c !== null && aj[g.v].c !== "" ? Number(aj[g.v].c) : null;
+    const cajas = a !== null && isFinite(a) ? a : g.c;
+    const d = g.v ? rotDias(hoy, g.v) : null;
+    // Días en bodega: la primera entrada registrada de ese lote (mismo vencimiento); si no hay, desde el envasado
+    const ent = (x.entradas || []).filter(e => e.vence === g.v).sort((p, q) => tV(p.rec) - tV(q.rec))[0];
+    const env = g.v && vida ? trjMenos(g.v, vida) : "";
+    const canales = ROT_CAN.map(k => { const m = trjNum(min[k]); const lim = g.v && m !== null ? trjMenos(g.v, m) : ""; return { k, min: m, lim, falta: lim ? rotDias(hoy, lim) : null }; });
+    return Object.assign(g, { cajasWms: g.c, cajas, ajustado: a !== null && isFinite(a) && a !== g.c, est: cpe ? cajas / cpe : (a !== null ? null : g.e), d, ent: ent ? ent.rec : "", diasBod: ent ? rotDias(ent.rec, hoy) : null, env, edad: env ? rotDias(env, hoy) : null, canales });
+  }).filter(l => l.cajas > 0 || l.ajustado);
+  const total = lotes.reduce((s, l) => s + l.cajas, 0), totEst = cpe ? total / cpe : lotes.reduce((s, l) => s + (l.est || 0), 0);
+  const primero = lotes.find(l => l.cajas > 0 && l.v) || null, total0 = lotes.reduce((s, l) => s + l.cajas, 0);
+  // Semáforo con el lote que vence primero
+  let nivel = "ok", estado = "Sin existencias en el WMS", consejo = "";
+  if (primero) {
+    const ab = primero.canales.filter(k => k.falta !== null && k.falta >= 0).sort((p, q) => q.falta - p.falta);
+    const t2 = primero.canales.find(k => k.k === "T2");
+    if (primero.d < 0) { nivel = "mal"; estado = `Vencido hace ${-primero.d} ${-primero.d === 1 ? "día" : "días"}`; }
+    else if (!ab.length) { nivel = "mal"; estado = `Ya no cumple los días de ningún canal · vence en ${primero.d} días`; }
+    else if (primero.d <= 30 || (t2 && t2.falta !== null && t2.falta <= 15)) { nivel = "mal"; estado = `Vence en ${primero.d} días`; }
+    else if (primero.d <= 60 || ab.length < ROT_CAN.length) { nivel = "warn"; estado = `Vence en ${primero.d} días`; }
+    else estado = `Vence en ${primero.d} días`;
+    // Si el lote que vence primero es una parte pequeña, se dice cuánto es
+    if (primero.d >= 0 && primero.cajas < total0) estado += ` · ${fm(primero.cajas)} de ${fm(total0)} ${String((f0 && f0.emp) || c.emp || "cajas").toLowerCase()}`;
+    const otro = lotes.find(l => l !== primero && l.cajas > 0 && l.canales.some(k => k.falta !== null && k.falta >= 0));
+    consejo = otro ? `Ese lote necesita una salida especial · el resto puede salir por ${otro.canales.filter(k => k.falta !== null && k.falta >= 0).map(k => CANALES[k.k] || k.k).join(", ")} (siguiente lote: vence el ${rotDmy(otro.v)})`
+      : "Ya no puede salir por ningún canal: hay que gestionar una salida especial";
+    const cierra = ab.slice().sort((p, q) => p.falta - q.falta)[0];
+    if (ab.length) consejo = `Puede salir por ${ab.map(k => CANALES[k.k] || k.k).join(", ")} · ${CANALES[cierra.k] || cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)})`;
+  }
+  // Facturación (conciliaciones cerradas)
+  const fact = x.fact || [], ultF = fact.length ? fact[fact.length - 1] : null;
+  const f30 = fact.filter(f => rotDias(f.dia, hoy) <= 30);
+  // Historial (foto diaria): cuánto cambió y desde cuándo no se mueve
+  const hist = (x.hist || []).map(p => ({ dia: p.dia, c: Number(p.c) || 0 }));
+  let quieto = null;
+  if (hist.length > 1) { const u = hist[hist.length - 1].c; let k = hist.length - 1; while (k > 0 && hist[k - 1].c === u) k--; quieto = hist[k].dia; }
+  const diasBod = lotes.reduce((m, l) => l.diasBod !== null && l.diasBod > m ? l.diasBod : m, -1);
+  const edad = lotes.reduce((m, l) => l.edad !== null && l.edad > m ? l.edad : m, -1);
+  return { x, c, sku: x.sku, prod: trjMay(c.prod || (f0 && f0.p) || x.sku), pres: c.pres || "", emp: (f0 && f0.emp) || c.emp || "Cajas", cpe, vida, min, lotes, total, totEst, primero, nivel, estado, consejo,
+    fact, ultF, f30, hist, quieto, diasBod: diasBod >= 0 ? diasBod : null, edad: edad >= 0 ? edad : null, hayAjuste: lotes.some(l => l.ajustado), hoy };
+}
+const ROT_NIV = { mal: 0, warn: 1, ok: 2 };
+const ROT_SEM = { mal: "🔴", warn: "🟠", ok: "🟢" };
+// Línea de tiempo del lote que vence primero: hoy, cierre de cada canal y vencimiento
+function rotLinea(r) {
+  const l = r.primero; if (!l) return "";
+  // Empieza a lo sumo 30 días antes de hoy: los canales que cerraron antes se nombran aparte
+  const desde = trjMenos(r.hoy, 30);
+  const todas = l.canales.filter(k => k.lim).map(k => ({ t: CANALES[k.k] || k.k, f: k.lim, cls: k.falta < 0 ? "cerro" : "abre" }));
+  const viejas = todas.filter(m => tV(m.f) < tV(desde)), marcas = todas.filter(m => tV(m.f) >= tV(desde));
+  marcas.push({ t: "Vence", f: l.v, cls: "vence" });
+  const ini = [r.hoy].concat(marcas.map(m => m.f)).sort((a, b) => tV(a) - tV(b))[0];
+  const fin = l.v, ancho = Math.max(1, rotDias(ini, fin));
+  const pos = f => Math.max(0, Math.min(100, rotDias(ini, f) / ancho * 100));
+  const hoyP = pos(r.hoy);
+  const lista = marcas.concat([{ t: "Hoy", f: r.hoy, cls: "hoy" }]).sort((a, b) => tV(a.f) - tV(b.f) || (a.cls === "hoy" ? -1 : 1));
+  return `<div class="rtc-lin"><div class="rtc-lin-t">Hasta cuándo puede salir (lote que vence el ${rotDmy(l.v)})</div>
+    <div class="rtc-lin-b"><div class="rtc-lin-pas" style="width:${hoyP}%"></div>
+      ${lista.map((m, k) => `<div class="rtc-mk rtc-mk-${m.cls} ${k % 2 ? "abajo" : "arriba"} ${pos(m.f) < 14 ? "izq" : pos(m.f) > 86 ? "der" : ""}" style="left:${pos(m.f)}%"><span class="rtc-mk-p"></span><span class="rtc-mk-l"><b>${h(m.t)}</b> ${h(rotDmy(m.f))}</span></div>`).join("")}
+    </div>${viejas.length ? `<div class="rtc-lin-v">Ya cerró: ${viejas.map(m => `${h(m.t)} (${h(rotDmy(m.f))})`).join(" · ")}</div>` : ""}</div>`;
+}
+// Gráfica pequeña del historial (cajas por día) con las entradas marcadas
+function rotGrafica(r) {
+  const p = r.hist;
+  if (p.length < 2) return `<div class="rtc-hist-v">El historial diario empieza el ${rotDmy(p.length ? p[0].dia : r.hoy)}: cada noche se guarda cuánto hay en el WMS. Con unos días ya se ve si el producto se mueve.</div>`;
+  const W = 640, H = 96, pad = 6, xs = p.map(q => tV(q.dia)), x0 = Math.min(...xs), x1 = Math.max(...xs), ys = p.map(q => q.c), y1 = Math.max(...ys, 1);
+  const X = t => pad + (x1 > x0 ? (t - x0) / (x1 - x0) : 1) * (W - pad * 2), Y = v => H - pad - v / y1 * (H - pad * 2);
+  const pts = p.map(q => `${X(tV(q.dia)).toFixed(1)},${Y(q.c).toFixed(1)}`).join(" ");
+  const ent = (r.x.entradas || []).filter(e => tV(e.rec) >= x0 && tV(e.rec) <= x1);
+  return `<svg class="rtc-svg" viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none" aria-hidden="true">
+    <polygon points="${X(x0).toFixed(1)},${H - pad} ${pts} ${X(x1).toFixed(1)},${H - pad}" fill="rgba(29,63,207,.10)"/>
+    <polyline points="${pts}" fill="none" stroke="#1d3fcf" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    ${ent.map(e => `<path d="M${X(tV(e.rec)).toFixed(1)} ${H - pad + 2} l-5 9 h10 z" fill="#0b8a4a"/>`).join("")}
+    <text x="${pad}" y="${H + 14}" font-size="11" fill="#666">${h(rotDmy(p[0].dia))}</text><text x="${W - pad}" y="${H + 14}" font-size="11" fill="#666" text-anchor="end">${h(rotDmy(p[p.length - 1].dia))}</text>
+  </svg>`;
+}
+// La hoja de un producto. o.ed: con cuadros para editar; o.img: para la imagen (sin botones)
+function rotHoja(r, o) {
+  o = o || {};
+  const em = r.emp || "Cajas", sinV = !r.lotes.length;
+  const first = r.primero;
+  const kpi = (t, v, s, cls) => `<div class="rtc-k ${cls || ""}"><span class="rtc-kt">${t}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
+  const h0 = r.hist.length ? r.hist[0] : null, hU = r.hist.length ? r.hist[r.hist.length - 1] : null;
+  const mov = r.hist.length > 1 ? (hU.c === h0.c ? `Sin movimiento desde el ${rotDmy(r.quieto)} (${rotDias(r.quieto, r.hoy)} días)` : `${hU.c < h0.c ? "Bajó" : "Subió"} de ${fm(h0.c)} a ${fm(hU.c)} ${h(em.toLowerCase())} desde el ${rotDmy(h0.dia)} (${rotPct(h0.c, hU.c) > 0 ? "+" : ""}${rotPct(h0.c, hU.c)} %)${r.quieto && r.quieto !== h0.dia && rotDias(r.quieto, r.hoy) >= 2 ? ` · quieto desde el ${rotDmy(r.quieto)}` : ""}`) : "";
+  const factTxt = r.ultF ? `Último pedido: <b>${rotDmy(r.ultF.dia)}</b> (hace ${rotDias(r.ultF.dia, r.hoy)} días, ${fm(r.ultF.cajas)} ${h(em.toLowerCase())}) · ${r.f30.length} ${r.f30.length === 1 ? "día" : "días"} con pedido en los últimos 30`
+    : `<b>Sin pedidos en facturación</b>${r.x.concDesde ? ` desde el ${rotDmy(r.x.concDesde)}` : ""}`;
+  const lotesH = r.lotes.map(l => {
+    const bl = l.bloq.length ? `<span class="rtc-pill bad" title="${h(l.cand.join(" · "))}">${h(l.bloq.join(", "))}${l.cand.length ? ` · ${h(l.cand.join(", "))}` : ""}</span>` : `<span class="rtc-pill ok">Disponible</span>`;
+    const can = l.canales.map(k => `<span class="rtc-can ${k.falta === null ? "" : k.falta >= 0 ? "si" : "no"}" title="${k.lim ? `${k.falta >= 0 ? "Hasta" : "Cerró"} el ${rotDmy(k.lim)} (mínimo ${k.min} días)` : ""}">${h(k.k)}</span>`).join("");
+    const cant = o.ed ? `<input type="number" min="0" inputmode="numeric" class="rtc-in-c" data-lv="${h(l.v)}" value="${l.ajustado ? h(l.cajas) : ""}" placeholder="${h(fm(l.cajasWms))}">`
+      : `<b>${fm(l.cajas)}</b>${l.ajustado ? ` <span class="rtc-aj" title="Ajustado a mano">✎</span><br><small class="rtc-wms">WMS: ${fm(l.cajasWms)}</small>` : ""}`;
+    return `<tr><td data-l="Vence"><b>${h(rotDmy(l.v))}</b><br><small class="${l.d !== null && l.d <= 30 ? "rtc-rojo" : ""}">${l.d === null ? "" : l.d < 0 ? `vencido (${-l.d} d)` : `${l.d} días`}</small></td>
+      <td data-l="${h(em)}" class="num">${cant}</td><td data-l="Estibas" class="num">${l.est === null ? "—" : fm(l.est)}</td>
+      <td data-l="Estado">${bl}</td><td data-l="Canales"><div class="rtc-cans">${can}</div></td>
+      <td data-l="En bodega">${l.ent ? `${l.diasBod} días<br><small>entró ${h(rotDmy(l.ent))}</small>` : l.edad !== null ? `<small>sin entrada registrada<br>envasado hace ${l.edad} d</small>` : "—"}</td>
+      <td data-l="Módulos"><small>${h(l.mods.join(", "))}</small></td></tr>`;
+  }).join("");
+  const ent = (r.x.entradas || []).slice(0, 6);
+  const txt = (t, v, id, ph) => o.ed ? `<label class="rtc-txt"><span>${t}</span><textarea id="${id}" maxlength="300" rows="2" placeholder="${h(ph)}">${h(v)}</textarea></label>`
+    : v ? `<div class="rtc-nota"><span>${t}</span>${h(v)}</div>` : "";
+  return `<div class="rtc-hoja rtc-${r.nivel}" data-sku="${h(r.sku)}">
+    <div class="rtc-cab"><div class="rtc-sem">${ROT_SEM[r.nivel]}</div><div class="rtc-tit"><div class="rtc-p">${h(r.prod)}</div><div class="rtc-s">SKU <b>${h(r.sku)}</b>${r.pres ? ` · ${h(r.pres)}` : ""}${r.cpe ? ` · ${fm(r.cpe)} ${h(em.toLowerCase())} por estiba` : ""}${r.vida ? ` · vida útil ${fm(r.vida)} días` : ""}</div></div>
+      <div class="rtc-tot"><b>${fm(r.total)}</b><span>${h(em.toLowerCase())}${r.totEst ? ` · ${fm(r.totEst)} estibas` : ""}</span></div></div>
+    <div class="rtc-est rtc-est-${r.nivel}"><b>${h(r.estado)}</b>${r.consejo ? `<span>${h(r.consejo)}</span>` : ""}</div>
+    ${sinV ? `<div class="rtc-vacio">No aparece en el WMS: ya salió todo. Puedes quitarlo de la lista.</div>` : `
+    <div class="rtc-ks">${kpi("Existencias", `${fm(r.total)} <small>${h(em.toLowerCase())}</small>`, r.totEst ? `${fm(r.totEst)} estibas · ${r.lotes.length} ${r.lotes.length === 1 ? "lote" : "lotes"}` : `${r.lotes.length} ${r.lotes.length === 1 ? "lote" : "lotes"}`)}
+      ${kpi("Vence primero", first ? rotDmy(first.v) : "—", first ? (first.d < 0 ? `vencido hace ${-first.d} días` : `faltan ${first.d} días`) : "", first && first.d <= 30 ? "rojo" : first && first.d <= 60 ? "nar" : "")}
+      ${kpi("En bodega", r.diasBod !== null ? `${r.diasBod} días` : r.edad !== null ? `${r.edad} días` : "—", r.diasBod !== null ? "desde la entrada más vieja" : r.edad !== null ? "desde el envasado (sin entrada registrada)" : "")}
+      ${kpi("Facturación", r.ultF ? `hace ${rotDias(r.ultF.dia, r.hoy)} días` : "Sin pedidos", r.ultF ? `último pedido ${rotDmy(r.ultF.dia)}` : r.x.concDesde ? `desde el ${rotDmy(r.x.concDesde)}` : "", r.ultF ? "" : "rojo")}</div>
+    ${rotLinea(r)}
+    <div class="rtc-st">Lotes en el WMS</div>
+    <div class="rtc-tab-w"><table class="rtc-tab"><thead><tr><th>Vence</th><th class="num">${h(em)}</th><th class="num">Estibas</th><th>Estado</th><th>Canales</th><th>En bodega</th><th>Módulos</th></tr></thead><tbody>${lotesH}</tbody></table></div>
+    ${r.hayAjuste && !o.ed ? `<div class="rtc-pie-n">✎ Cantidad ajustada a mano para esta presentación; debajo, lo que dice el WMS.</div>` : ""}`}
+    <div class="rtc-st">Historial</div>
+    <div class="rtc-hist">${rotGrafica(r)}${mov ? `<div class="rtc-mov">${mov}</div>` : ""}
+      <div class="rtc-fac">🧾 ${factTxt}</div>
+      ${ent.length ? `<div class="rtc-ent">🚛 Entradas: ${ent.map(e => `<span>${h(rotDmy(e.rec))} · ${fm(e.est)} est. · vence ${h(rotDmy(e.vence))}</span>`).join("")}</div>` : `<div class="rtc-ent rtc-gris">🚛 Sin entradas registradas en Rótulos para T1 en el último año</div>`}</div>
+    ${txt("Por qué no sale", r.x.motivo, "rotMot", "Ej: bloqueado en SAP porque no pasa rentas")}${txt("Qué se pide", r.x.pedido, "rotPed", "Ej: liberarlo para facturación antes del 20/12")}
+    <div class="rtc-firma"><span>𝐹𝓇𝑒𝒸𝓈! · Seguimiento de rotación · ${h(rotDmy(r.hoy))}</span><span>Datos del WMS${r.x.editadoPor ? ` · editado por ${h(r.x.editadoPor)}` : ""}</span></div>
+  </div>`;
+}
+// Resumen (primera imagen al compartir todos)
+function rotResumen(rs, hoy) {
+  return `<div class="rtc-hoja rtc-res"><div class="rtc-cab"><div class="rtc-sem">🐢</div><div class="rtc-tit"><div class="rtc-p">PRODUCTOS CON BAJA ROTACIÓN</div><div class="rtc-s">Bodega Itagüí · ${h(rotDmy(hoy))} · ${rs.length} ${rs.length === 1 ? "producto" : "productos"}</div></div></div>
+    <table class="rtc-tab"><thead><tr><th></th><th>Producto</th><th class="num">Existencias</th><th>Vence primero</th><th>Canales que le quedan<br><small>(lote que vence primero)</small></th><th>Facturación</th></tr></thead><tbody>
+    ${rs.map(r => { const l = r.primero, ab = l ? l.canales.filter(k => k.falta !== null && k.falta >= 0) : [];
+      return `<tr><td>${ROT_SEM[r.nivel]}</td><td><b>${h(r.prod)}</b><br><small>SKU ${h(r.sku)}${r.x.motivo ? ` · ${h(r.x.motivo)}` : ""}</small></td><td class="num"><b>${fm(r.total)}</b><br><small>${r.totEst ? `${fm(r.totEst)} est.` : ""}</small></td>
+        <td>${l ? `<b>${h(rotDmy(l.v))}</b><br><small>${l.d < 0 ? "vencido" : `${l.d} días`}</small>` : "—"}</td><td>${l ? (ab.length ? ab.map(k => `<span class="rtc-can si">${h(k.k)}</span> <small>hasta ${h(rotDmy(k.lim))}</small>`).join("<br>") : `<span class="rtc-rojo">Ninguno</span>`) : "—"}</td>
+        <td>${r.ultF ? `hace ${rotDias(r.ultF.dia, r.hoy)} d` : `<span class="rtc-rojo">Sin pedidos</span>`}</td></tr>`; }).join("")}</tbody></table>
+    <div class="rtc-firma"><span>𝐹𝓇𝑒𝒸𝓈! · Seguimiento de rotación</span><span>🔴 urgente · 🟠 atención · 🟢 a tiempo</span></div></div>`;
+}
+// Imágenes para WhatsApp: una por hoja; en el celular se abre «Compartir», en el computador se descargan
+async function rotImagenes(htmls, nombres) {
+  await trjCargarLibs();
+  const caja = document.createElement("div"); caja.className = "rtc-fuera"; caja.innerHTML = htmls.join("");
+  document.body.appendChild(caja);
+  try {
+    try { if (document.fonts) await document.fonts.ready; } catch (e) {}
+    const files = [];
+    const hojas = $$(".rtc-hoja", caja);
+    for (let k = 0; k < hojas.length; k++) {
+      const cv = await window.html2canvas(hojas[k], { scale: 2, backgroundColor: "#ffffff", logging: false, windowWidth: 1200 });
+      const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+      files.push(new File([blob], nombres[k], { type: "image/png" }));
+    }
+    return files;
+  } finally { caja.remove(); }
+}
+async function rotCompartir(files, texto) {
+  if (navigator.canShare && navigator.share && navigator.canShare({ files })) {
+    try { await navigator.share({ files, text: texto }); return "compartido"; }
+    catch (e) { if (e && e.name === "AbortError") return "cancelado"; }
+  }
+  files.forEach((f, k) => setTimeout(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); }, k * 350));
+  return "descargado";
+}
+VISTAS.rotacion = async (el, p, vigente) => {
+  const [, , d0] = await Promise.all([cargarCat(), cargarInv().catch(() => null), api("webRotacion")]);
+  if (!vigente()) return;
+  let d = d0, editando = "";
+  const puedeEd = puede("validador");
+  const armar = () => d.lista.map(x => rotArmar(x, d.hoy)).sort((a, b) => ROT_NIV[a.nivel] - ROT_NIV[b.nivel] || ((a.primero ? a.primero.d : 1e6) - (b.primero ? b.primero.d : 1e6)));
+  el.innerHTML = cab("🐢 Seguimiento de rotación", "Escoge los productos que no están saliendo (p. ej. bloqueados en SAP o que no se piden en facturación). Para cada uno sale una hoja para mostrar a los administrativos: cuánto hay, cuándo vence, hasta cuándo puede salir por cada canal, cuántos días lleva en bodega, si se está pidiendo en facturación y el historial. Puedes escribir por qué no sale y qué se pide, y ajustar cantidades para presentar (quedan marcadas con ✎ junto a lo que dice el WMS). «Compartir» arma la imagen para WhatsApp. El historial diario empieza el día en que el producto entra a la lista.",
+      `<button class="btn primary" id="rotTodo">📤 Compartir todos</button>`) +
+    (puedeEd ? `<div class="card rtc-add"><div class="rtc-add-f">${campoAuto("rotQ", "Agregar producto: nombre o SKU (ej: aguila light 269)")}</div></div>` : "") +
+    `<div id="rotRes"></div><div id="rotL" class="rtc-lista"></div>`;
+  const pintar = () => {
+    const rs = armar(), n = { mal: 0, warn: 0, ok: 0 };
+    rs.forEach(r => n[r.nivel]++);
+    $("#rotRes", el).innerHTML = rs.length ? `<div class="rtc-resumen"><span><b>${rs.length}</b> ${rs.length === 1 ? "producto vigilado" : "productos vigilados"}</span><span>🔴 <b>${n.mal}</b> urgentes</span><span>🟠 <b>${n.warn}</b> en atención</span><span>🟢 <b>${n.ok}</b> a tiempo</span></div>` : "";
+    $("#rotTodo", el).disabled = !rs.length;
+    $("#rotL", el).innerHTML = rs.length ? rs.map(r => `<div class="rtc-item">
+        <div class="rtc-bar">${editando === r.sku ? `<button class="btn primary sm" data-r="guardar" data-s="${h(r.sku)}">Guardar</button><button class="btn sm" data-r="cancelar">Cancelar</button><span class="small muted">Cantidad vacía = la del WMS</span>`
+          : `<button class="btn sm primary" data-r="compartir" data-s="${h(r.sku)}">📤 Compartir</button>${puedeEd ? `<button class="btn sm" data-r="editar" data-s="${h(r.sku)}">✎ Editar</button><button class="btn sm del" data-r="quitar" data-s="${h(r.sku)}" title="Quitar de la lista">${ICO_DEL}</button>` : ""}`}</div>
+        ${rotHoja(r, { ed: editando === r.sku })}</div>`).join("")
+      : vacio(puedeEd ? "Todavía no hay productos en la lista. Escribe arriba el nombre o el SKU del producto que no está saliendo." : "Todavía no hay productos en la lista.", "🐢");
+  };
+  if (puedeEd) {
+    autoSku($("#rotQ", el), async c => {
+      const inp = $("#rotQ", el);
+      if (d.lista.some(x => x.sku === c.sku)) { toast(`${c.sku} ya está en la lista.`, "warn"); inp.value = ""; return; }
+      try { d = await api("webRotacionAgregar", c.sku); toast(`${c.sku} · ${c.prod} agregado`, "ok", 2500); inp.value = ""; pintar(); }
+      catch (er) { toast(er.message, "bad", 6000); }
+    }, { max: 20 });
+  }
+  const nombreImg = r => `Rotacion_${r.sku}_${String(r.prod).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40)}_${d.hoy.replace(/-/g, "")}.png`;
+  const compartir = async (rs, b, conResumen) => {
+    ocupado(b, true, "ARMANDO…");
+    try {
+      const htmls = (conResumen ? [rotResumen(rs, d.hoy)] : []).concat(rs.map(r => rotHoja(r, { img: true })));
+      const nombres = (conResumen ? [`Rotacion_resumen_${d.hoy.replace(/-/g, "")}.png`] : []).concat(rs.map(nombreImg));
+      const files = await rotImagenes(htmls, nombres);
+      const txt = rs.length === 1 ? `${rs[0].prod} (SKU ${rs[0].sku}): ${rs[0].estado}` : `Productos con baja rotación · ${rotDmy(d.hoy)}`;
+      const r = await rotCompartir(files, txt);
+      if (r === "descargado") toast(files.length === 1 ? "Imagen descargada: adjúntala en WhatsApp" : `${files.length} imágenes descargadas: adjúntalas en WhatsApp`, "ok", 5000);
+    } catch (er) { toast(er.message || "No se pudo armar la imagen.", "bad", 6000); }
+    ocupado(b, false);
+  };
+  $("#rotTodo", el).onclick = e => { const rs = armar(); if (rs.length) compartir(rs, e.currentTarget, true); };
+  $("#rotL", el).onclick = async e => {
+    const b = e.target.closest("[data-r]"); if (!b) return;
+    const a = b.dataset.r, sku = b.dataset.s, r = sku && armar().find(x => x.sku === sku);
+    if (a === "compartir" && r) return compartir([r], b, false);
+    if (a === "editar") { editando = sku; pintar(); const t = $("#rotMot", el); if (t) t.focus(); return; }
+    if (a === "cancelar") { editando = ""; pintar(); return; }
+    if (a === "quitar" && r) {
+      if (!(await confirmar("Quitar de la lista", `¿Quitar <b>${h(r.sku)} · ${h(r.prod)}</b> del seguimiento? Se borran el motivo, lo que se pide y los ajustes; el historial diario queda guardado por si lo vuelves a agregar.`, "Quitar", true))) return;
+      try { d = await api("webRotacionQuitar", sku); toast("Quitado de la lista", "ok"); pintar(); } catch (er) { toast(er.message, "bad", 6000); }
+      return;
+    }
+    if (a === "guardar" && r) {
+      const lotes = {};
+      $$(".rtc-in-c", el).forEach(i => { const v = String(i.value).trim(); if (v !== "" && isFinite(Number(v)) && Number(v) >= 0) lotes[i.dataset.lv] = { c: Math.round(Number(v)) }; });
+      const datos = { motivo: ($("#rotMot", el) || {}).value || "", pedido: ($("#rotPed", el) || {}).value || "", ajustes: { lotes } };
+      ocupado(b, true, "GUARDANDO…");
+      try { d = await api("webRotacionGuardar", sku, datos); editando = ""; toast("Guardado", "ok", 2000); pintar(); }
+      catch (er) { ocupado(b, false); toast(er.message, "bad", 6000); }
+    }
+  };
+  pintar();
+};
+
+// =====================================================================
+// VERIFICADORES: cada uno con un código corto al azar (4 letras/números). En «Rótulos para T1» se escoge
+// el verificador y en el rótulo sale solo su código. Código → nombre: solo quien tenga el permiso
+// (lo da el administrador aquí) y cada consulta queda registrada.
+// =====================================================================
+VISTAS.verificadores = async (el, p, vigente) => {
+  let d = await api("webVerifAdmin");
+  if (!vigente()) return;
+  const yo = S.usuario ? S.usuario.nombre : "";
+  const pintar = x => {
+    d = x || d;
+    const act = d.lista.filter(v => v.activo), ina = d.lista.filter(v => !v.activo), conPerm = d.usuarios.filter(u => u.permiso);
+    const fila = v => `<div class="vf-i ${v.activo ? "" : "vf-ina"}"><div class="vf-n"><b>${h(v.nombre)}</b><span class="small muted">${v.rotulos ? `${fm(v.rotulos)} ${v.rotulos === 1 ? "rótulo" : "rótulos"} en T1` : "Sin rótulos todavía"} · agregado ${h(fechaDMY(v.creado))}${v.creadoPor ? ` por ${h(v.creadoPor)}` : ""}</span></div>
+      <span class="vf-cod" title="${d.verCodigos ? "Código que sale en el rótulo" : "Solo lo ve quien tiene el permiso de consultar códigos"}">${d.verCodigos ? h(v.codigo) : "🔒"}</span>
+      <button class="btn sm ${v.activo ? "" : "primary"}" data-act="${v.id}" data-on="${v.activo ? "" : "1"}">${v.activo ? "Desactivar" : "Activar"}</button></div>`;
+    el.innerHTML = cab("🪪 Verificadores", "Los verificadores que se escogen en «Rótulos para T1». Cada uno tiene un código corto al azar: en el rótulo sale el código, no el nombre. Para saber de quién es un código se usa «Consultar verificador» (en Tarjetas), y solo lo ven las personas que tú escojas abajo. Desactivar no borra: el código se puede seguir consultando para los rótulos viejos.") +
+      `<div class="vf-g"><div class="card vf-c"><h3 class="vf-t">Agregar verificador</h3>
+        <div class="vf-nuevo"><label class="field"><span>Nombre completo</span><input type="text" id="vfN" maxlength="80" autocomplete="off" placeholder="Ej: Carlos Pérez"></label><button class="btn primary" id="vfOk">Agregar</button></div>
+        <div class="small muted">El código se crea solo y no se repite nunca.</div></div>
+      <div class="card vf-c"><h3 class="vf-t">Activos <span class="sec-n">${act.length}</span></h3>${act.length ? `<div class="vf-l">${act.map(fila).join("")}</div>` : `<div class="small muted">Todavía no hay verificadores. Mientras no haya, «Rótulos para T1» deja registrar sin escoger.</div>`}
+        ${ina.length ? `<details class="vf-ina-d"><summary>Desactivados (${ina.length})</summary><div class="vf-l">${ina.map(fila).join("")}</div></details>` : ""}</div>
+      <div class="card vf-c"><h3 class="vf-t">Quién puede consultar los códigos <span class="sec-n">${conPerm.length}</span></h3>
+        <div class="small muted" style="margin-bottom:8px">Marca solo a las personas de confianza. Les sale «Consultar verificador» en el menú.</div>
+        <div class="vf-us">${d.usuarios.map(u => `<label class="check vf-u"><input type="checkbox" data-perm="${h(u.nombre)}" ${u.permiso ? "checked" : ""}><span><b>${h(u.nombre)}</b> <span class="small muted">· ${h(rolTxt(u.rol))}${u.nombre === yo ? " · tú" : ""}</span></span></label>`).join("")}</div></div></div>`;
+    const nuevo = async () => {
+      const n = $("#vfN", el).value.trim();
+      if (n.length < 3) { toast("Escribe el nombre del verificador.", "warn"); $("#vfN", el).focus(); return; }
+      const b = $("#vfOk", el); ocupado(b, true, "AGREGANDO…");
+      try { pintar(await api("webVerifCrear", n)); S.verifs = null; toast(`${n} agregado`, "ok"); }
+      catch (er) { ocupado(b, false); toast(er.message, "bad", 6000); }
+    };
+    $("#vfOk", el).onclick = nuevo;
+    $("#vfN", el).addEventListener("keydown", e => { if (e.key === "Enter") nuevo(); });
+  };
+  el.onclick = async e => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    const v = d.lista.find(x => String(x.id) === b.dataset.act), on = b.dataset.on === "1";
+    if (!on && !(await confirmar("Desactivar verificador", `¿Desactivar a <b>${h(v.nombre)}</b>? Ya no sale para escoger en «Rótulos para T1». Su código se puede seguir consultando.`, "Desactivar", true))) return;
+    try { pintar(await api("webVerifActivo", v.id, on)); S.verifs = null; toast(on ? `${v.nombre} activo de nuevo` : `${v.nombre} desactivado`, "ok"); } catch (er) { toast(er.message, "bad", 6000); }
+  };
+  el.onchange = async e => {
+    const c = e.target.closest("[data-perm]"); if (!c) return;
+    const n = c.dataset.perm, on = c.checked;
+    try {
+      pintar(await api("webVerifPermiso", n, on));
+      toast(on ? `${n} ya puede consultar códigos` : `${n} ya no puede consultar códigos`, "ok", 3000);
+      if (n === yo) cargarVerCod();
+    } catch (er) { c.checked = !on; toast(er.message, "bad", 6000); }
+  };
+  pintar(d);
+};
+
+// Consultar verificador: código del rótulo → nombre (solo con permiso; queda registrada)
+VISTAS.verifcodigo = async (el, p, vigente) => {
+  el.innerHTML = cab("🔎 Consultar verificador", "Escribe el código que sale en el rótulo (VERIFICADOR: ····) para saber quién verificó. La consulta queda registrada con tu nombre.") +
+    `<div class="card vc-c"><div class="vc-f"><label class="field"><span>Código del rótulo</span><input type="text" id="vcQ" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej: K7Q2"></label><button class="btn primary" id="vcB">Consultar</button></div><div id="vcR"></div></div>
+    <details class="card vc-log" id="vcLog"><summary>Últimas consultas</summary><div id="vcL" class="small muted">…</div></details>`;
+  const q = $("#vcQ", el);
+  const log = async () => {
+    try {
+      const l = await api("webVerifConsultas");
+      $("#vcL", el).innerHTML = l.length ? `<table class="tabla resp"><thead><tr><th>Cuándo</th><th>Código</th><th>Quién consultó</th></tr></thead><tbody>${l.map(x => `<tr><td data-l="Cuándo">${h(fechaCorta(x.en))}</td><td data-l="Código"><b class="vf-cod">${h(x.codigo)}</b>${x.hallado ? "" : ` <span class="pill warn">No existe</span>`}</td><td data-l="Quién">${h(x.por)}</td></tr>`).join("")}</tbody></table>` : "Nadie ha consultado todavía.";
+    } catch (er) { $("#vcL", el).innerHTML = errBox(er); }
+  };
+  const consultar = async () => {
+    const c = q.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!c) { toast("Escribe el código.", "warn"); q.focus(); return; }
+    q.value = c;
+    const b = $("#vcB", el); ocupado(b, true, "BUSCANDO…");
+    try {
+      const r = await api("webVerifConsultar", c);
+      $("#vcR", el).innerHTML = !r.hallado ? `<div class="note warn">No hay ningún verificador con el código <b>${h(r.codigo)}</b>. Revisa que esté bien escrito (los códigos no usan 0, O, 1, I, 2, Z, 5, S, 8 ni B).</div>`
+        : `<div class="vc-res"><div class="vc-nom"><span class="vf-cod">${h(r.codigo)}</span><b>${h(r.nombre)}</b>${r.activo ? "" : ` <span class="pill">Desactivado</span>`}</div>
+          ${r.entradas.length ? `<div class="small muted" style="margin:8px 0 4px">Últimas entradas que verificó (Rótulos para T1)</div><table class="tabla resp"><thead><tr><th>Cuándo</th><th>Producto</th><th>Vence</th><th>Estibas</th><th>Placa</th><th>Imprimió</th></tr></thead><tbody>
+            ${r.entradas.map(x => `<tr><td data-l="Cuándo">${h(fechaCorta(x.en))}</td><td data-l="Producto">${skuTxt(x.sku, x.prod)}</td><td data-l="Vence">${h(fechaDMY(x.vence))}</td><td data-l="Estibas">${fm(x.est)}</td><td data-l="Placa">${h(x.placa || "—")}</td><td data-l="Imprimió">${h(x.por)}</td></tr>`).join("")}</tbody></table>` : `<div class="small muted" style="margin-top:6px">Todavía no tiene entradas registradas.</div>`}</div>`;
+      if ($("#vcLog", el).open) log();
+    } catch (er) { $("#vcR", el).innerHTML = errBox(er); }
+    ocupado(b, false);
+  };
+  $("#vcB", el).onclick = consultar;
+  q.addEventListener("keydown", e => { if (e.key === "Enter") consultar(); });
+  $("#vcLog", el).addEventListener("toggle", () => { if ($("#vcLog", el).open) log(); });
+  q.focus();
+};
 
 // =====================================================================
 // ENTRADAS DE PRODUCTO: lo que se registró al imprimir en «Rótulos de entrada»
@@ -4758,7 +5136,7 @@ VISTAS.entradas = async (el, p, vigente) => {
         ${rev ? `<div class="epr-nov rev">✔ Revisada por <b>${h(x.revisadaPor)}</b> · ${h(x.revisadaEn)}${x.nota ? ` · 📝 ${h(x.nota)}` : ""}</div>` : ""}
         ${!anul ? `<div class="small">${x.wms ? `✓ En el WMS desde ${h(x.wmsEn)}${x.wmsEst !== null && x.wmsEst !== undefined && Number(x.wmsEst) !== Number(x.est) ? ` · allá dice ${fm(x.wmsEst)} estibas de ese vencimiento` : ""}` : `⏳ Todavía no aparece en el WMS${x.horas >= 8 ? ` (${fm(Math.floor(x.horas))} horas)` : ""}`}</div>` : `<div class="small">Anulada por ${h(x.anuladaPor)} · ${h(x.motivo)}</div>`}
         ${revBtn || puedeAn ? `<div class="row epr-acc">${revBtn}${puedeAn ? `<button class="btn sm b-rojo" data-an="${h(x.id)}">Anular</button>` : ""}</div>` : ""}
-        <div class="epr-quien">${h(fechaDMY(x.dia))} · ${h(horaDe(x.en))} · T${h(x.turno)} · ${h(trjMay(x.por))}</div>
+        <div class="epr-quien">${h(fechaDMY(x.dia))} · ${h(horaDe(x.en))} · T${h(x.turno)} · ${h(trjMay(x.por))}${x.placa ? ` · PLACA ${h(x.placa)}` : ""}${x.verif ? ` · VERIFICADOR ${h(x.verif)}` : ""}</div>
       </div></article>`;
   };
   const lista = (l, vacioTxt, emo) => l.length ? `<div class="epr-l">${l.map(fila).join("")}</div>` : vacio(vacioTxt, emo);
@@ -6470,7 +6848,7 @@ VISTAS.vistasrol = async (el) => {
   let cfg = JSON.parse(JSON.stringify(S.vistasRol || {}));
   const RT = { verificador: "Verif.", opm: "OPM", lector: "Lector", validador: "Rotad.", administrador: "Admin" };
   const pintar = () => {
-    const grupos = NAV.map(g => ({ t: g.g || "General", items: g.items }));
+    const grupos = NAV.map(g => ({ t: g.g || "General", items: g.items.filter(i => !i.perm) })).filter(g => g.items.length);
     el.innerHTML = cab("🔐 Secciones por rol", "Marca qué secciones ve cada rol en el menú. Solo se puede dar lo que el rol alcanza a hacer (— = ese rol no tiene permiso para esa sección). Al administrador nunca se le quitan Usuarios ni Secciones por rol. Esto controla lo que se ve; lo que cada rol puede guardar lo sigue revisando el servidor.",
         `<button class="btn sm" data-a="fabrica">↺ Lo de fábrica</button><button class="btn primary" data-a="guardar">Guardar</button>`) +
       `<div class="vr-tabla"><div class="vr-h"><span>Sección</span>${ROL_LISTA.map(r => `<span>${RT[r]}</span>`).join("")}</div>
@@ -6512,6 +6890,11 @@ function avisoTurnosNueva(url) {
   b.innerHTML = `🚀 Los turnos, validaciones, entregas y conciliaciones ahora se hacen en la <a href="${h(url)}" target="_blank" rel="noopener"><b>versión nueva</b></a>. Aquí solo se consultan.`;
   document.body.classList.add("con-aviso");
 }
+// ¿Puede consultar códigos de verificador? (permiso que da el administrador, no depende del rol)
+async function cargarVerCod() {
+  if (!window.FRECS_WEB) return;
+  try { const v = !!(await api("webVerifPuedo")); if (v !== !!S.verCod) { S.verCod = v; ls.set("verCod", v ? "1" : ""); pintarNav(); } } catch (e) {}
+}
 async function arrancar(yaPintado, forzarRepintar) {
   pintarCola();
   try {
@@ -6529,6 +6912,7 @@ async function arrancar(yaPintado, forzarRepintar) {
     S.bloqueos = Array.isArray(i.bloqueos) ? i.bloqueos : []; ls.setJ("bloqueos", S.bloqueos);
     S.revisiones = Array.isArray(i.revisiones) ? i.revisiones : []; ls.setJ("revisiones", S.revisiones);
     avisoTurnosNueva(i.turnosNueva);
+    cargarVerCod();
     guardarInv(i.inv); S.cat = i.cat; ls.setJ("cat", S.cat); ls.setJ("turno", i.turno);
     ls.setJ("usuario", S.usuario); ls.set("grupoTg", S.grupoTg ? "1" : "");
     if (yaPintado) {
@@ -6567,6 +6951,7 @@ if (window.FRECS_WEB) FRECS_WEB.ajustar();
   if (u && inv) {
     S.usuario = u; S.grupoTg = ls.get("grupoTg", "") === "1"; S.cat = ls.getJ("cat", null); S.turno = ls.getJ("turno", null); S.rep = ls.getJ("rep", []); S.vistasRol = ls.getJ("vistasRol", {}); S.pocosVig = ls.getJ("pocosVig", []); S.tpcLista = ls.getJ("tpcLista", []); S.marcas = ls.getJ("marcas", []); S.ajustes = ls.getJ("ajustes", []); S.bloqueos = ls.getJ("bloqueos", []); S.revisiones = ls.getJ("revisiones", []);
     S.inv = inv.filas; S.ocup = inv.ocupacion || {}; S.sync = inv.sync; S.fotos = inv.fotos || []; pintarSync();
+    S.verCod = ls.get("verCod", "") === "1";
     pintarUsuario(); pintarNav();
     ir(vistaInicial());
     arrancar(true);

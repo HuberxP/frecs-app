@@ -4471,7 +4471,7 @@ VISTAS.tarjetas = async (el, p, vigente) => {
   const USUARIO = CAMPOS.filter(f => f.user), AUTOS = CAMPOS.filter(f => !f.user);
   // Pallets, sueltas (bolsillo) y copias en una sola fila
   const FILA = ["trjPa", "trjSu", "trjN"], camposUsuario = USUARIO.filter(f => !FILA.includes(f.id)).map(trjCampo).join("") + `<div class="trj-fila">${USUARIO.filter(f => FILA.includes(f.id)).map(trjCampo).join("")}</div>`;
-  el.innerHTML = cab("TARJETAS ROJAS", "Producto bloqueado: escoge el producto, escribe el lote, la fecha de vencimiento, los pallets y las copias. El tipo de tarjeta y el modo se cambian arriba (toca el recuadro para abrirlo). El solicitante, las fechas de envasado y bloqueo, las cajas y las unidades se calculan solos; para cambiar alguno toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca esta tarjeta ya; GUARDAR la deja en tu lista para generar al final un solo PDF con todas (hoja carta horizontal). Lo escrito se queda después de imprimir o guardar, aunque cambies el producto; LIMPIAR DATOS lo borra (no borra las guardadas).") +
+  el.innerHTML = cab("TARJETAS ROJAS", "Producto bloqueado: escoge el producto, escribe el lote, la fecha de vencimiento, los pallets y las copias. El tipo de tarjeta y el modo se cambian arriba (toca el recuadro para abrirlo). El solicitante, las fechas de envasado y bloqueo, las cajas y las unidades se calculan solos; para cambiar alguno toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca esta tarjeta ya; GUARDAR la deja en tu lista para generar al final un solo PDF con todas (hoja carta horizontal). Lo escrito se queda después de imprimir o guardar (y si recargas la página); se borra al escoger otro producto o con LIMPIAR DATOS (que no borra las guardadas).") +
     `<div class="trj-wrap"><div class="card trj-form">
       <button type="button" class="trj-sel-b" id="trjSelB" aria-expanded="false" aria-controls="trjSel"></button>
       <div class="trj-sel hidden" id="trjSel">
@@ -4519,9 +4519,10 @@ VISTAS.tarjetas = async (el, p, vigente) => {
   // Al tocar el producto se cierra el recuadro de tipo y modo
   $("#trjP", el).addEventListener("focus", () => { if (S.trjSelAb) { S.trjSelAb = false; pintarSel(); } });
   $("#trjM", el).onclick = e => { const b = e.target.closest("[data-tm]"); if (!b) return; t.modo = b.dataset.tm; if (t.modo === "estiba") { t.pallets = "1"; t.sueltas = ""; } delete t.man.cajas; delete t.man.uni; pintar(); };
-  // Otro producto: lo escrito se queda (solo se recalculan los datos automáticos); para empezar de cero, LIMPIAR DATOS
+  // Otro producto: se borra lo escrito (lote, fechas, pallets, copias); quedan el tipo, el modo y el solicitante.
+  // Al imprimir o guardar, en cambio, lo escrito se queda hasta LIMPIAR DATOS
   autoSku($("#trjP", el), c => {
-    if (c.sku !== t.sku) Object.assign(t, { sku: c.sku, man: {} });
+    if (c.sku !== t.sku) Object.assign(t, { sku: c.sku, lote: "", vence: "", env: "", bloq: "", pallets: "1", sueltas: "", cajas: "", uni: "", copias: "1", man: {} });
     pintar();
   }, { max: 20 });
   alLimpiar($("#trjP", el), () => { t.sku = ""; pintar(); });
@@ -4542,7 +4543,7 @@ VISTAS.tarjetas = async (el, p, vigente) => {
     try { await cola.agregar(Object.assign(trjDatos(t, a), { modo: t.modo }), t.copias); }
     catch (er) { ocupado(btn, false); toast(er.message, "bad", 6000); return; }
     ocupado(btn, false);
-    toast("Tarjeta guardada · los datos siguen escritos (LIMPIAR DATOS para empezar otra)", "ok", 3500);
+    toast("Tarjeta guardada · los datos siguen escritos", "ok", 3000);
     pintar();
   };
   trjAlCambiarTamano("tarjetas", previa);

@@ -4281,17 +4281,17 @@ async function trjPdfDoc(htmls, orient, sello, escala) {
     const hechas = {};   // las copias iguales se dibujan una sola vez
     const mf = trjMarcaImg(TRJ_MK.f), ma = trjMarcaImg(TRJ_MK.a), ms = sello ? trjMarcaImg(Object.assign({}, TRJ_MK.s, { t: sello })) : null;
     const cards = $$(".trj-hoja > .trj, .trj-hoja > .mrc", caja);
-    // Rótulos numerados (1/35…): la tarjeta sin el número se dibuja una sola vez y el número va encima como texto
-    const RX_NUM = /(<span class="fit mrc-num">)[^<]*(<\/span>)/;
+    // Rótulos con conteo (1/35…): la tarjeta sin el conteo se dibuja una sola vez y el conteo va encima como texto
+    const RX_NUM = /(<span class="mrc-cont">)[^<]*(<\/span>)/;
     const claves = [];
     for (let k = 0; k < cards.length; k++) {
       const card = cards[k], w = parseFloat(card.dataset.w), hh = parseFloat(card.dataset.h), clave = htmls[k].replace(RX_NUM, "$1$2");
-      const sn = $(".mrc-num", card), num = sn ? sn.textContent : "";
+      const sn = $(".mrc-cont", card), num = sn ? sn.textContent : "";
       if (!hechas[clave]) {
         let caj = null;
         if (sn) {
-          const cr = card.getBoundingClientRect(), br = sn.parentNode.getBoundingClientRect(), f = w / cr.width;
-          caj = { x: (br.left - cr.left) * f, y: (br.top - cr.top) * f, w: br.width * f, h: br.height * f };
+          const cr = card.getBoundingClientRect(), br = sn.getBoundingClientRect(), f = w / cr.width;
+          caj = { der: (br.right - cr.left) * f, y: (br.top - cr.top + br.height / 2) * f, mm: parseFloat(getComputedStyle(sn).fontSize) * f };
           sn.textContent = "";
         }
         const lienzo = await window.html2canvas(card, { scale: escala || (cards.length > 20 ? 2 : 2.5), backgroundColor: "#ffffff", logging: false, windowWidth: 1400, windowHeight: 1100 });
@@ -4301,11 +4301,8 @@ async function trjPdfDoc(htmls, orient, sello, escala) {
       const x0 = (hoja.w - w) / 2, y0 = (hoja.h - hh) / 2, hc = hechas[clave];
       pdf.addImage(hc.img, "JPEG", x0, y0, w, hh, "c" + claves.indexOf(clave));
       if (hc.caj && num) {
-        // Mismo tamaño que la letra de la casilla (14 mm), más pequeña si no cabe
-        pdf.setFont("helvetica", "bold"); pdf.setTextColor(0, 0, 0);
-        let pt = 14 / 0.3528; pdf.setFontSize(pt);
-        while (pt > 8 && pdf.getTextWidth(num) > hc.caj.w - 3.6) { pt *= 0.94; pdf.setFontSize(pt); }
-        pdf.text(num, x0 + hc.caj.x + hc.caj.w / 2, y0 + hc.caj.y + hc.caj.h / 2, { align: "center", baseline: "middle" });
+        pdf.setFont("helvetica", "bold"); pdf.setTextColor(0, 0, 0); pdf.setFontSize(hc.caj.mm / 0.3528);
+        pdf.text(num, x0 + hc.caj.der, y0 + hc.caj.y, { align: "right", baseline: "middle" });
       }
       pdf.addImage(mf.url, "PNG", TRJ_MK_X, TRJ_MK_Y - 0.4, mf.w, mf.h, "mf"); pdf.addImage(ma.url, "PNG", hoja.w - TRJ_MK_X - ma.w, hoja.h - TRJ_MK_Y + 0.4 - ma.h, ma.w, ma.h, "ma");
       if (ms) pdf.addImage(ms.url, "PNG", hoja.w - TRJ_MK_X - ms.w, TRJ_MK_Y, ms.w, ms.h, "ms");
@@ -4571,12 +4568,12 @@ function marcaHtml(d) {
       <div class="mrc-tit"><div class="mrc-t1">TARJETA DE MARCACION</div><div class="mrc-t2">ITAGÜÍ</div></div>
       <div class="mrc-logo"><img src="vendor/marcacion-logo.png" alt=""></div></div>
     <div class="mrc-prod"><div><div class="mrc-lab azul">PRODUCTO</div>${caja("mrc-pn", d.prod)}</div><div><div class="mrc-lab">CÓDIGO SAP</div>${caja("mrc-sn", d.sku)}</div></div>
-    <div class="mrc-red"><div class="mrc-4">${k4(d.etq, d.val, d.num ? "mrc-num" : "")}${k4("CAJAS POR ESTIBA", trjN(d.cpe))}${k4("ESTIBAS", trjN(d.est))}${k4("TOTAL CAJAS", trjN(d.total))}</div>
+    <div class="mrc-red"><div class="mrc-4">${k4(d.etq, d.val)}${k4("CAJAS POR ESTIBA", trjN(d.cpe))}${k4("ESTIBAS", trjN(d.est))}${k4("TOTAL CAJAS", trjN(d.total))}</div>
       <div class="mrc-dim"><div class="mrc-diml">DIMENSIONES DEL LOTE:</div>${dim("ANCHO", trjN(d.ancho))}${dim("ALTO", trjN(d.alto))}${dim("LARGO", trjN(d.largo))}</div></div>
     <div class="mrc-red"><div class="mrc-dma"><span></span><div><span>Día</span><span>Mes</span><span>Año</span></div></div>
       ${fe("FECHA DE ENVASADO", d.fEnv || d.fProd)}${fe(d.lblRec || "FECHA DE RECIBO", d.fRec)}${fe("FECHA LIMITE DE DESPACHO", d.fLim)}${fe("FECHA DE VENCIMIENTO", d.fVen)}</div>
     <div class="mrc-firm"><div>Verificador</div><div class="mrc-nom">${h(trjMay(d.verif))}${d.chk === "ver" ? MRC_CHK : ""}</div><div>Rotador</div><div class="mrc-nom">${h(trjMay(d.rotad))}${d.chk === "rot" ? MRC_CHK : ""}</div></div>
-    <div class="mrc-red mrc-venc"><span class="fit">${h(trjDma(d.fVen))}</span></div>${d.pie ? mrcPie(d.pie) : ""}
+    <div class="mrc-red mrc-venc"><span class="fit">${h(trjDma(d.fVen))}</span>${d.cont ? `<span class="mrc-cont">${h(d.cont)}</span>` : ""}</div>${d.pie ? mrcPie(d.pie) : ""}
   </div>`;
 }
 // Marcación de bodega: un módulo de la rotulación → su tarjeta
@@ -4628,6 +4625,11 @@ const rtuDatos = (t, a, val, entrada) => a.c
       fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: a.fr, fLim: a.fl, fVen: t.vence, verif: "", rotad: "", chk: entrada ? "ver" : "rot" }
   : { prod: "", sku: "", etq: "ESTIBA #", val: "", cpe: a.cpe, est: "", total: a.total, ancho: "", alto: "", largo: "",
       fEnv: a.fp, lblRec: "FECHA DE RECIBO", fRec: t.man.fr ? a.fr : "", fLim: a.fl, fVen: t.vence, verif: "", rotad: "", chk: entrada ? "ver" : "rot" };
+// Vehículo de Rótulos para T1 (placa y verificador): se queda aunque cambie o se borre el producto (a veces
+// vienen varios productos en el mismo vehículo). Se borra solo 10 minutos después del último uso, o con «OTRO VEHÍCULO».
+const RTE_VH_MIN = 10;
+function rteVh() { const v = ls.getJ("rteVh", null); if (!v || !v.hasta || Date.now() > v.hasta) { if (v) ls.del("rteVh"); return { placa: "", verif: "", hasta: 0 }; } return v; }
+function rteVhPoner(c) { const v = Object.assign(rteVh(), c || {}); v.hasta = v.placa || v.verif ? Date.now() + RTE_VH_MIN * 60000 : 0; if (v.hasta) ls.setJ("rteVh", v); else ls.del("rteVh"); return v; }
 // Placa como se guarda: solo letras y números, en mayúscula
 const placaN = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 const placaOk = x => /^[A-Z0-9]{5,7}$/.test(x) && /[A-Z]/.test(x) && /[0-9]/.test(x);
@@ -4651,7 +4653,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Visibles: producto, vencimiento, cajas por estiba y copias (en T1 una copia = una estiba). Lo demás va en «CAMBIAR DATOS AUTOMÁTICOS»
   const USUARIO = CAMPOS.filter(f => f.user || f.vis), AUTOS = CAMPOS.filter(f => !f.user && !f.vis);
   el.innerHTML = (entrada
-    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) y salen tantos rótulos como estibas, numerados en ESTIBA # (1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
+    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
     : cab("RÓTULOS BODEGA", "Para imprimir o reimprimir rótulos (no registra entradas ni lleva nombre): escoge el producto, la fecha de vencimiento y las copias (obligatorio). Las cajas por estiba salen de la hoja Sku y se pueden cambiar ahí mismo; las fechas se calculan solas (envasado = vencimiento menos la vida útil, recibo = hoy); si quieres cambiar alguna, toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca este rótulo ya; GUARDAR lo deja en tu lista para generar al final un solo PDF con todos (hoja carta vertical).")) +
     `<div class="trj-wrap trj-v"><div class="card trj-form">
       <div class="trj-f trj-in">${campoAuto("rtPr", "NOMBRE O SKU", c0 ? `${c0.sku} · ${c0.prod}` : "")}</div>
@@ -4663,6 +4665,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
       ${entrada ? `<div class="trj-fila rt-t1">
         <label class="field trj-f trj-in"><span>PLACA DEL VEHÍCULO</span><input type="text" id="rtPl" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><small class="trj-h" id="rtPlH"></small></label>
         <label class="field trj-f trj-in"><span>VERIFICADOR</span><select id="rtVf"><option value="">CARGANDO…</option></select><small class="trj-h" id="rtVfH"></small></label></div>
+      <div class="rt-vh small" id="rtVh"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>`
       : `<div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`}
@@ -4673,8 +4676,8 @@ async function vistaRotulos(el, p, vigente, entrada) {
     etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">ESTIBA #${h(x.d.val)} · VENCE ${h(trjDmy(x.d.fVen) || "—")}</span>` });
   const numN = () => { const n = trjEnt(t.n); return n && n > 0 ? Math.min(200, n) : 0; };
   // En T1 la vista previa ya trae el pie (el código del verificador sale al imprimir)
-  const conPie = (d, cod, sello) => entrada ? Object.assign(d, { pie: { placa: placaN(t.placa), impreso: sello || "", verif: cod || "" } }) : d;
-  const previa = () => { const n = entrada ? numN() : 0; trjPrevia($("#rtPrev", el), marcaHtml(conPie(Object.assign(rtuDatos(t, a, n ? `1/${n}` : 1, entrada), { num: entrada }), t.verif ? "••••" : "", "AL IMPRIMIR"))); };
+  const conPie = (d, cod, sello) => entrada ? Object.assign(d, { pie: { placa: placaN(rteVh().placa), impreso: sello || "", verif: cod || "" } }) : d;
+  const previa = () => { const n = entrada ? numN() : 0; trjPrevia($("#rtPrev", el), marcaHtml(conPie(Object.assign(rtuDatos(t, a, 1, entrada), n ? { cont: `1/${n}` } : {}), rteVh().verif ? "••••" : "", "AL IMPRIMIR"))); };
   const pintarMas = trjMas(el, "rtMasB", "rtMas", AUTOS, t, entrada ? "rteMas" : "rtuMas");
   const pintar = desde => {
     a = rtuCalcular(t);
@@ -4714,24 +4717,39 @@ async function vistaRotulos(el, p, vigente, entrada) {
     };
   } else {
     // Imprimir y registrar: un rótulo por estiba (N copias iguales; «ESTIBA #» siempre 1). Si hace poco se registró una igual, se pregunta.
-    // Cada rótulo con su número: 1/35, 2/35… (en bodega se ve cuántas estibas llegaron de ese lote)
-    const imprimir = (n, cod) => { const se = rtuSello(); trjImprimir(Array.from({ length: n }, (_, k) => marcaHtml(conPie(Object.assign(rtuDatos(t, a, `${k + 1}/${n}`, true), { num: true }), cod, se))), "portrait", se); };
-    // Placa y verificador: quedan escritos para el siguiente producto del mismo vehículo (LIMPIAR los borra)
+    // ESTIBA # siempre 1; abajo en la esquina, en pequeño, el conteo 1/35, 2/35… (en bodega se ve cuántas estibas llegaron de ese lote)
+    const imprimir = (n, cod) => { const se = rtuSello(); rteVhPoner(); trjImprimir(Array.from({ length: n }, (_, k) => marcaHtml(conPie(Object.assign(rtuDatos(t, a, 1, true), { cont: `${k + 1}/${n}` }), cod, se))), "portrait", se); };
     const pl = $("#rtPl", el), vf = $("#rtVf", el);
-    pl.value = t.placa || "";
-    const avisoPlaca = () => { const x = placaN(t.placa); $("#rtPlH", el).textContent = !x ? "" : placaOk(x) ? "" : "REVISA LA PLACA (EJ: ABC123)"; };
-    pl.addEventListener("input", () => { t.placa = pl.value; avisoPlaca(); clearTimeout(tPrev); tPrev = setTimeout(previa, 150); });
-    pl.addEventListener("blur", () => { const x = placaN(pl.value); if (x) { pl.value = x; t.placa = x; } avisoPlaca(); });
+    const vh0 = rteVh(); pl.value = vh0.placa || "";
+    const avisoPlaca = () => {
+      const v = rteVh(), x = placaN(v.placa);
+      $("#rtPlH", el).textContent = x && !placaOk(x) ? "REVISA LA PLACA (EJ: ABC123)" : "";
+      const hh = v.hasta ? new Date(v.hasta).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s+/g, " ") : "";
+      $("#rtVh", el).innerHTML = v.hasta ? `<span>Placa y verificador se quedan para el siguiente producto · se borran solos a las <b>${h(hh)}</b> si no se usan</span><button type="button" class="link" id="rtVhX">✕ OTRO VEHÍCULO</button>` : "";
+    };
+    pl.addEventListener("input", () => { rteVhPoner({ placa: pl.value }); avisoPlaca(); clearTimeout(tPrev); tPrev = setTimeout(previa, 150); });
+    pl.addEventListener("blur", () => { const x = placaN(pl.value); if (x) { pl.value = x; rteVhPoner({ placa: x }); } avisoPlaca(); });
+    $("#rtVh", el).onclick = e => {
+      if (!e.target.closest("#rtVhX")) return;
+      ls.del("rteVh"); pl.value = ""; vf.value = ""; avisoPlaca(); previa(); pl.focus();
+    };
+    // Pasados los 10 minutos sin usarlos se borran también de la pantalla
+    const reloj = setInterval(() => {
+      if (S.vista !== vista || !document.body.contains(pl)) return clearInterval(reloj);
+      if (!rteVh().hasta && (pl.value || vf.value)) { pl.value = ""; vf.value = ""; avisoPlaca(); previa(); toast("Placa y verificador borrados (10 minutos sin usar)", "", 3500); }
+    }, 20000);
     const pintarVerifs = l => {
       S.verifs = Array.isArray(l) ? l : [];
-      if (t.verif && !S.verifs.some(v => String(v.id) === String(t.verif))) t.verif = "";
-      vf.innerHTML = S.verifs.length ? `<option value="">VERIFICADOR</option>` + S.verifs.map(v => `<option value="${h(v.id)}" ${String(v.id) === String(t.verif) ? "selected" : ""}>${h(trjMay(v.nombre))}</option>`).join("")
+      const vv = rteVh().verif;
+      if (vv && !S.verifs.some(v => String(v.id) === String(vv))) rteVhPoner({ verif: "" });
+      const sel = rteVh().verif;
+      vf.innerHTML = S.verifs.length ? `<option value="">VERIFICADOR</option>` + S.verifs.map(v => `<option value="${h(v.id)}" ${String(v.id) === String(sel) ? "selected" : ""}>${h(trjMay(v.nombre))}</option>`).join("")
         : `<option value="">SIN VERIFICADORES</option>`;
       vf.disabled = !S.verifs.length;
       $("#rtVfH", el).textContent = S.verifs.length ? "" : puede("administrador") ? "AGRÉGALOS EN ADMINISTRACIÓN → VERIFICADORES" : "EL ADMINISTRADOR LOS AGREGA";
       if (a) previa();
     };
-    vf.onchange = () => { t.verif = vf.value; previa(); };
+    vf.onchange = () => { rteVhPoner({ verif: vf.value }); avisoPlaca(); previa(); };
     if (S.verifs) pintarVerifs(S.verifs);
     api("webVerificadores").then(l => { if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });
     avisoPlaca();
@@ -4740,12 +4758,12 @@ async function vistaRotulos(el, p, vigente, entrada) {
       if (!t.vence) { toast("Escribe la fecha de vencimiento.", "warn"); return; }
       const n = numN();
       if (!n) { toast("Escribe cuántas copias (una por estiba).", "warn"); $("#rtN", el).focus(); return; }
-      const placa = placaN(t.placa);
+      const vh = rteVh(), placa = placaN(vh.placa);
       if (!placaOk(placa)) { toast("Escribe la placa del vehículo (ej: ABC123).", "warn"); pl.focus(); return; }
-      if ((S.verifs || []).length && !t.verif) { toast("Escoge el verificador.", "warn"); vf.focus(); return; }
+      if ((S.verifs || []).length && !vh.verif) { toast("Escoge el verificador.", "warn"); vf.focus(); return; }
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
-      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: t.verif || "" };
+      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: vh.verif || "" };
       const btn = $("#rtImp", el); ocupado(btn, true, "REGISTRANDO…");
       let r;
       try { r = await api("webEntradaRegistrar", datos, false); }

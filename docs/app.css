@@ -1723,6 +1723,11 @@
   .mrc-firm > div:nth-child(odd) { border-right: .3mm solid #000; }
   .mrc-firm > div:nth-last-child(-n+2) { border-bottom: 0; }
   .mrc-firm > .mrc-nom { justify-content: center; text-align: center; padding: 0 3mm; font-size: 3.6mm; font-weight: 700; font-family: "Fira Code", monospace; }
+  .mrc-venc { position: relative; }
+  .mrc-cont { position: absolute; right: 4mm; bottom: 1.6mm; font-size: 4mm; font-weight: 700; line-height: 1; }
+  .rt-vh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 0 4px; color: var(--muted, #9aa4b2); }
+  .rt-vh:empty { display: none; }
+  .rt-vh .link { font-weight: 700; color: #ff8a8a; background: none; border: 0; padding: 0; cursor: pointer; }
   .mrc-chk { width: 6mm; height: 6mm; margin-left: 2mm; flex: none; }
   /* Pie de los rótulos de T1: placa, impresión y verificador, uno al lado del otro, letra pequeña */
   .mrc.con-pie .mrc-venc { height: 33mm; }

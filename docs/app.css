@@ -1763,6 +1763,10 @@
     .trj-mk { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     #trjPrint .trj-hoja { break-after: page; page-break-after: always; }
     #trjPrint .trj-hoja:last-child { break-after: auto; page-break-after: auto; }
+    html:has(body.trj-imprimiendo), body.trj-imprimiendo { min-height: 0 !important; height: auto !important; overflow: visible !important; }
+    body.trj-cel #trjPrint .trj-hoja.pag-v { width: 202.4mm; height: 265.4mm; margin: 0 auto; }
+    body.trj-cel #trjPrint .trj-hoja.pag-h { width: 265.9mm; height: 202.4mm; margin: 0 auto; }
+    body.trj-cel #trjPrint .trj-hoja > .trj, body.trj-cel #trjPrint .trj-hoja > .mrc { transform: scale(.95); }
   }
   /* Modo «Estoy actualizando»: lo que falta con un borde rojo que gira; lo revisado, verde */
   .card.act-mod.modo { border: 0; padding: 13px 15px; overflow: hidden; isolation: isolate; }

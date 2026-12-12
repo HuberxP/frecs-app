@@ -4256,11 +4256,16 @@ async function trjImprimirPagina(htmls, orient, sello) {
   const viejo = $("#trjPrint"); if (viejo) viejo.remove();
   const viejoSt = $("#trjPage"); if (viejoSt) viejoSt.remove();
   const raiz = await trjArmar(htmls, orient, sello); raiz.id = "trjPrint";
+  // En tablet y celular (Android con Mopria, iPad…) el sistema deja su propio margen aunque la página pida 0:
+  // la hoja carta completa no cabe y sale una hoja en blanco de más. Ahí se pide un margen fijo de 6,5 mm
+  // y la hoja se arma más pequeña (tarjeta al 95 %), para que cada rótulo quepa en una sola hoja.
+  const cel = trjEsCel();
   const st = document.createElement("style"); st.id = "trjPage";
-  st.textContent = `@page { size: letter ${orient}; margin: 0; }`;
+  st.textContent = `@page { size: letter ${orient}; margin: ${cel ? "6.5mm" : "0"}; }`;
   document.head.appendChild(st);
   document.body.classList.add("trj-imprimiendo");
-  const fin = () => { document.body.classList.remove("trj-imprimiendo"); raiz.remove(); st.remove(); window.removeEventListener("afterprint", fin); };
+  document.body.classList.toggle("trj-cel", cel);
+  const fin = () => { document.body.classList.remove("trj-imprimiendo", "trj-cel"); raiz.remove(); st.remove(); window.removeEventListener("afterprint", fin); };
   window.addEventListener("afterprint", fin);
   setTimeout(() => window.print(), 60);
 }

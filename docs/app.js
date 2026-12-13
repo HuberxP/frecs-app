@@ -4322,15 +4322,18 @@ async function trjPdf(htmls, orient, nombre, sello) {
 // Cada una con sus copias; al final un solo PDF con una tarjeta por página.
 function trjCola(el, o) {
   let cola = S["cola" + o.seccion] || [];
-  const paginas = x => { const pg = o.pagina(x); return Array.from({ length: Math.max(1, Math.min(50, trjEnt(x.copias) || 1)) }, () => pg); };
+  // o.paginas(x, sello): las hojas de un guardado a la medida (T1: sus N rótulos numerados); si no, copias iguales
+  const paginas = (x, se) => { if (o.paginas) return o.paginas(x, se); const pg = o.pagina(x); return Array.from({ length: Math.max(1, Math.min(50, trjEnt(x.copias) || 1)) }, () => pg); };
+  const nHojas = x => o.hojas ? o.hojas(x) : Math.max(1, trjEnt(x.copias) || 1);
   const pintar = () => {
-    const hojas = cola.reduce((n, x) => n + Math.max(1, trjEnt(x.copias) || 1), 0);
+    const hojas = cola.reduce((n, x) => n + nHojas(x), 0);
     $("#" + o.id, el).innerHTML = `<div class="trj-cola-t"><b>GUARDADAS PARA IMPRIMIR</b> <span class="sec-n">${cola.length}</span>${cola.length ? ` <span class="small muted">${hojas} ${hojas === 1 ? "HOJA" : "HOJAS"} EN EL PDF</span>` : ""}</div>
       ${cola.length ? `<div class="trj-cola-l">${cola.map((x, k) => `<div class="trj-cola-i" data-cid="${h(x.id)}"><span class="trj-cola-n">${k + 1}</span><div class="trj-cola-d">${o.etiqueta(x)}</div>
-          <label class="trj-cola-c" title="Copias en el PDF"><span>COPIAS</span><input type="number" min="1" max="50" inputmode="numeric" value="${h(x.copias)}" data-cc></label>
+          ${o.sinCopias ? `<span class="trj-cola-c" title="Rótulos que salen (uno por estiba)"><span>ESTIBAS</span><b>${fm(nHojas(x))}</b></span>`
+            : `<label class="trj-cola-c" title="Copias en el PDF"><span>COPIAS</span><input type="number" min="1" max="50" inputmode="numeric" value="${h(x.copias)}" data-cc></label>`}
           <button type="button" class="btn sm icon del" data-qc title="Quitar" aria-label="Quitar">${ICO_DEL}</button></div>`).join("")}</div>
         <div class="trj-btns"><button type="button" class="btn trj-b-pdf" data-cola="pdf">GENERAR PDF</button><button type="button" class="btn trj-b-imp" data-cola="imp">IMPRIMIR</button><button type="button" class="btn ghost" data-cola="vaciar">VACIAR LISTA</button></div>`
-        : `<div class="small muted">TODAVÍA NO HAS GUARDADO NINGUNA. LLENA LOS DATOS Y TOCA «GUARDAR».</div>`}`;
+        : `<div class="small muted">TODAVÍA NO HAS GUARDADO NINGUNA. LLENA LOS DATOS Y TOCA «${h(o.boton || "GUARDAR")}».</div>`}`;
   };
   const poner = l => { cola = Array.isArray(l) ? l : []; S["cola" + o.seccion] = cola; if (document.body.contains($("#" + o.id, el))) pintar(); };
   const caja = $("#" + o.id, el);
@@ -4342,10 +4345,10 @@ function trjCola(el, o) {
       if (await confirmar("Vaciar lista", `¿Quitar las ${cola.length} guardadas?`, "Vaciar", true)) { try { poner(await api("webTrjColaVaciar", o.seccion)); } catch (er) { toast(er.message, "bad", 6000); } }
       return;
     }
-    const htmls = cola.flatMap(paginas);
-    if (b.dataset.cola === "imp") return trjImprimir(htmls, o.orient, o.sello ? o.sello() : "");
+    const se = o.sello ? o.sello() : "", htmls = cola.flatMap(x => paginas(x, se));
+    if (b.dataset.cola === "imp") return trjImprimir(htmls, o.orient, se);
     ocupado(b, true, "ARMANDO…");
-    try { await trjPdf(htmls, o.orient, `${o.nombre}_${trjHoy().replace(/-/g, "")}.pdf`, o.sello ? o.sello() : ""); }
+    try { await trjPdf(htmls, o.orient, `${o.nombre}_${trjHoy().replace(/-/g, "")}.pdf`, se); }
     catch (er) { toast(er.message || "No se pudo armar el PDF.", "bad", 6000); }
     ocupado(b, false);
   };
@@ -4661,7 +4664,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Visibles: producto, vencimiento, cajas por estiba y copias (en T1 una copia = una estiba). Lo demás va en «CAMBIAR DATOS AUTOMÁTICOS»
   const USUARIO = CAMPOS.filter(f => f.user || f.vis), AUTOS = CAMPOS.filter(f => !f.user && !f.vis);
   el.innerHTML = (entrada
-    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
+    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) (o «GUARDAR Y REGISTRAR» para imprimirlos después desde la lista, junto con otros) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
     : cab("RÓTULOS BODEGA", "Para imprimir o reimprimir rótulos (no registra entradas ni lleva nombre): escoge el producto, la fecha de vencimiento y las copias (obligatorio). Las cajas por estiba salen de la hoja Sku y se pueden cambiar ahí mismo; las fechas se calculan solas (envasado = vencimiento menos la vida útil, recibo = hoy); si quieres cambiar alguna, toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca este rótulo ya; GUARDAR lo deja en tu lista para generar al final un solo PDF con todos (hoja carta vertical).")) +
     `<div class="trj-wrap trj-v"><div class="card trj-form">
       <div class="trj-f trj-in">${campoAuto("rtPr", "NOMBRE O SKU", c0 ? `${c0.sku} · ${c0.prod}` : "")}</div>
@@ -4675,7 +4678,8 @@ async function vistaRotulos(el, p, vigente, entrada) {
         <label class="field trj-f trj-in"><span>VERIFICADOR</span><select id="rtVf"><option value="">CARGANDO…</option></select><small class="trj-h" id="rtVfH"></small></label></div>
       <div class="rt-vh small" id="rtVh"></div>
       <div class="rt-falta hidden" id="rtFalta" role="alert"></div>
-      <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>`
+      <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
+      <div class="trj-cola" id="rtCola"></div>`
       : `<div class="rt-falta hidden" id="rtFalta" role="alert"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`}
@@ -4690,7 +4694,13 @@ async function vistaRotulos(el, p, vigente, entrada) {
   el.addEventListener("input", () => { const b = $("#rtFalta", el); if (b) b.classList.add("hidden"); });
   el.addEventListener("change", e => { const b = $("#rtFalta", el); if (b && e.target.tagName === "SELECT") b.classList.add("hidden"); });
   const copias = () => Math.max(0, Math.min(50, trjEnt(t.copias) || 0));
-  const cola = entrada ? null : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(Object.assign({ chk: "rot" }, x.d)),
+  const cola = entrada
+    // T1: cada guardado es una entrada ya registrada; al imprimir salen sus N rótulos numerados (1/N…) con la hora de impresión
+    ? trjCola(el, { id: "rtCola", seccion: "ROTULOS_T1", orient: "portrait", nombre: "Rotulos_T1", sello: rtuSello, sinCopias: true, boton: "GUARDAR Y REGISTRAR",
+        hojas: x => Math.max(1, Math.min(200, trjEnt(x.d.n) || 1)),
+        paginas: (x, se) => { const n = Math.max(1, Math.min(200, trjEnt(x.d.n) || 1)); return Array.from({ length: n }, (_, k) => marcaHtml(Object.assign({}, x.d, { chk: "ver", pie: Object.assign({}, x.d.pie || {}, { impreso: se }), cont: `${k + 1}/${n}` }))); },
+        etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">VENCE ${h(trjDmy(x.d.fVen) || "—")}${x.d.pie && x.d.pie.placa ? ` · PLACA ${h(x.d.pie.placa)}` : ""} · YA REGISTRADA</span>` })
+    : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(Object.assign({ chk: "rot" }, x.d)),
     etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">ESTIBA #${h(x.d.val)} · VENCE ${h(trjDmy(x.d.fVen) || "—")}</span>` });
   const numN = () => { const n = trjEnt(t.n); return n && n > 0 ? Math.min(200, n) : 0; };
   // En T1 la vista previa ya trae el pie (el código del verificador sale al imprimir)
@@ -4771,8 +4781,9 @@ async function vistaRotulos(el, p, vigente, entrada) {
     if (S.verifs) pintarVerifs(S.verifs);
     api("webVerificadores").then(l => { if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });
     avisoPlaca();
-    $("#rtImp", el).onclick = async () => {
-      if (!a.c) return enBlanco();
+    // Imprimir y registrar, o guardar y registrar (la entrada queda registrada ya; los rótulos salen después desde la lista)
+    const registrar = async guardar => {
+      if (!a.c) { if (!guardar) return enBlanco(); falta("Escoge el producto.", $("#rtPr", el)); return; }
       if (!t.vence) { falta("Escribe la fecha de vencimiento.", $("#rtV", el).parentNode.querySelector(".fecha-txt") || $("#rtV", el)); return; }
       const n = numN();
       if (!n) { falta("Escribe cuántas copias (una por estiba).", $("#rtN", el)); return; }
@@ -4782,7 +4793,8 @@ async function vistaRotulos(el, p, vigente, entrada) {
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
       const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: vh.verif || "" };
-      const btn = $("#rtImp", el); ocupado(btn, true, "REGISTRANDO…");
+      const btn = $(guardar ? "#rtOk" : "#rtImp", el); ocupado(btn, true, "REGISTRANDO…");
+      const hacer = (cod, nueva) => guardar ? guardarT1(n, cod, placa, nueva) : (nueva ? registrada(n, cod) : imprimir(n, cod));
       let r;
       try { r = await api("webEntradaRegistrar", datos, false); }
       catch (er) { ocupado(btn, false); toast(er.message, "bad", 6000); return; }
@@ -4791,16 +4803,27 @@ async function vistaRotulos(el, p, vigente, entrada) {
         const x = r.repetida, min = Math.max(1, Math.round((x.horas || 0) * 60));
         const c = abrirModal(`<h3>¿Es otra entrada?</h3><p>Hace <b>${min} min</b> <b>${h(x.por)}</b> registró este mismo producto con la misma fecha de vencimiento: <b>${h(x.sku)} · ${h(x.prod)}</b>, vence ${h(trjDmy(x.vence))}, <b>${fm(x.est)} estibas</b>.</p>
           <p class="small muted">Si es la misma (se dañó un rótulo o no salió), solo reimprime: no se cuenta doble.</p>
-          <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn" id="reSolo">Solo reimprimir</button><button class="btn trj-b-imp" id="reOtra">Es otra entrada: registrar</button></div>`);
-        $("#reSolo", c).onclick = () => { cerrarModal(true); imprimir(n, r.verif); };
+          <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn" id="reSolo">${guardar ? "Solo guardar (sin registrar)" : "Solo reimprimir"}</button><button class="btn trj-b-imp" id="reOtra">Es otra entrada: registrar</button></div>`);
+        $("#reSolo", c).onclick = () => { cerrarModal(true); hacer(r.verif, false); };
         $("#reOtra", c).onclick = async () => {
           const b2 = $("#reOtra", c); ocupado(b2, true);
-          try { const r2 = await api("webEntradaRegistrar", datos, true); ocupado(b2, false); cerrarModal(true); registrada(n, r2 && r2.verif); }
+          try { const r2 = await api("webEntradaRegistrar", datos, true); ocupado(b2, false); cerrarModal(true); hacer(r2 && r2.verif, true); }
           catch (er) { ocupado(b2, false); toast(er.message, "bad", 6000); }
         };
         return;
       }
-      registrada(n, r && r.verif);
+      hacer(r && r.verif, true);
+    };
+    $("#rtImp", el).onclick = () => registrar(false);
+    $("#rtOk", el).onclick = () => registrar(true);
+    // Guardar en la lista: los datos del rótulo con la placa y el código del verificador; la hora de impresión se pone al imprimir
+    const guardarT1 = async (n, cod, placa, nueva) => {
+      const btn = $("#rtOk", el); ocupado(btn, true, "GUARDANDO…");
+      try { await cola.agregar(Object.assign(rtuDatos(t, a, 1, true), { n: n, pie: { placa: placa, verif: cod || "" } }), 1); }
+      catch (er) { ocupado(btn, false); toast(`${nueva ? "La entrada quedó registrada, pero no se pudo guardar el rótulo: " : ""}${er.message}`, "bad", 8000); return; }
+      ocupado(btn, false); rteVhPoner();
+      toast(nueva ? `Entrada registrada y guardada: ${n} ${n === 1 ? "rótulo" : "rótulos"} en la lista` : `Guardado en la lista: ${n} ${n === 1 ? "rótulo" : "rótulos"}`, "ok", 3500);
+      if (nueva) { t.vence = ""; t.n = ""; t.man = {}; pintar(); }
     };
     const registrada = (n, cod) => {
       toast(`Entrada registrada: ${n} ${n === 1 ? "estiba" : "estibas"}`, "ok", 3000);

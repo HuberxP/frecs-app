@@ -274,7 +274,7 @@ async function procesarCola() {
       c = cola(); c.shift(); ls.setJ("cola", c);
     }
   } finally { colaCorriendo = false; pintarCola(); }
-  if (subidos) { toast(`${subidos} cambio(s) guardados sin conexión se subieron.`, "ok"); refrescarVistaTurno(); }
+  if (subidos) { toast(`${subidos} cambio(s) guardados sin conexión se subieron.`, "ok"); refrescarVistaTurno(); try { window.dispatchEvent(new Event("frecs:cola-subida")); } catch (e) {} }
   if (colaErr().length) toast("Algunos cambios hechos sin conexión no se pudieron subir. Toca el aviso ⚠️ arriba para verlos.", "bad", 8000);
 }
 setInterval(() => { if (navigator.onLine) procesarCola(); }, 30000);
@@ -4321,31 +4321,42 @@ async function trjPdf(htmls, orient, nombre, sello) {
 // Lista de tarjetas guardadas por cada usuario (en Supabase): queda hasta que el usuario las quite.
 // Cada una con sus copias; al final un solo PDF con una tarjeta por página.
 function trjCola(el, o) {
-  let cola = S["cola" + o.seccion] || [];
+  // Lo del servidor + lo guardado sin internet (en espera en este equipo, se sube solo)
+  let cola = S["cola" + o.seccion] || ls.getJ("colaSrv_" + o.seccion, []) || [];
+  const enEspera = () => ls.getJ("cola", []).filter(x => x.fn === "webTrjColaAgregar" && x.args && x.args[0] === o.seccion).map(x => ({ id: "L" + x.id, d: x.args[1], copias: x.args[2], local: true }));
+  const lista = () => cola.concat(enEspera());
   // o.paginas(x, sello): las hojas de un guardado a la medida (T1: sus N rótulos numerados); si no, copias iguales
   const paginas = (x, se) => { if (o.paginas) return o.paginas(x, se); const pg = o.pagina(x); return Array.from({ length: Math.max(1, Math.min(50, trjEnt(x.copias) || 1)) }, () => pg); };
   const nHojas = x => o.hojas ? o.hojas(x) : Math.max(1, trjEnt(x.copias) || 1);
   const pintar = () => {
-    const hojas = cola.reduce((n, x) => n + nHojas(x), 0);
-    $("#" + o.id, el).innerHTML = `<div class="trj-cola-t"><b>GUARDADAS PARA IMPRIMIR</b> <span class="sec-n">${cola.length}</span>${cola.length ? ` <span class="small muted">${hojas} ${hojas === 1 ? "HOJA" : "HOJAS"} EN EL PDF</span>` : ""}</div>
-      ${cola.length ? `<div class="trj-cola-l">${cola.map((x, k) => `<div class="trj-cola-i" data-cid="${h(x.id)}"><span class="trj-cola-n">${k + 1}</span><div class="trj-cola-d">${o.etiqueta(x)}</div>
-          ${o.sinCopias ? `<span class="trj-cola-c" title="Rótulos que salen (uno por estiba)"><span>ESTIBAS</span><b>${fm(nHojas(x))}</b></span>`
+    const l = lista(), hojas = l.reduce((n, x) => n + nHojas(x), 0);
+    $("#" + o.id, el).innerHTML = `<div class="trj-cola-t"><b>GUARDADAS PARA IMPRIMIR</b> <span class="sec-n">${l.length}</span>${l.length ? ` <span class="small muted">${hojas} ${hojas === 1 ? "HOJA" : "HOJAS"} EN EL PDF</span>` : ""}</div>
+      ${l.length ? `<div class="trj-cola-l">${l.map((x, k) => `<div class="trj-cola-i${x.local ? " trj-cola-loc" : ""}" data-cid="${h(x.id)}"><span class="trj-cola-n">${k + 1}</span><div class="trj-cola-d">${o.etiqueta(x)}${x.local ? `<br><span class="trj-cola-esp">⏳ EN ESTE EQUIPO · SUBE AL VOLVER EL INTERNET</span>` : ""}</div>
+          ${o.sinCopias || x.local ? `<span class="trj-cola-c" title="${o.sinCopias ? "Rótulos que salen (uno por estiba)" : "Copias"}"><span>${o.sinCopias ? "ESTIBAS" : "COPIAS"}</span><b>${fm(nHojas(x))}</b></span>`
             : `<label class="trj-cola-c" title="Copias en el PDF"><span>COPIAS</span><input type="number" min="1" max="50" inputmode="numeric" value="${h(x.copias)}" data-cc></label>`}
           <button type="button" class="btn sm icon del" data-qc title="Quitar" aria-label="Quitar">${ICO_DEL}</button></div>`).join("")}</div>
         <div class="trj-btns"><button type="button" class="btn trj-b-pdf" data-cola="pdf">GENERAR PDF</button><button type="button" class="btn trj-b-imp" data-cola="imp">IMPRIMIR</button><button type="button" class="btn ghost" data-cola="vaciar">VACIAR LISTA</button></div>`
         : `<div class="small muted">TODAVÍA NO HAS GUARDADO NINGUNA. LLENA LOS DATOS Y TOCA «${h(o.boton || "GUARDAR")}».</div>`}`;
   };
-  const poner = l => { cola = Array.isArray(l) ? l : []; S["cola" + o.seccion] = cola; if (document.body.contains($("#" + o.id, el))) pintar(); };
+  const poner = l => { cola = Array.isArray(l) ? l : []; S["cola" + o.seccion] = cola; ls.setJ("colaSrv_" + o.seccion, cola); if (document.body.contains($("#" + o.id, el))) pintar(); };
   const caja = $("#" + o.id, el);
   caja.onclick = async e => {
     const q = e.target.closest("[data-qc]");
-    if (q) { const id = q.closest("[data-cid]").dataset.cid; try { poner(await api("webTrjColaQuitar", +id)); } catch (er) { toast(er.message, "bad", 6000); } return; }
-    const b = e.target.closest("[data-cola]"); if (!b || !cola.length) return;
+    if (q) {
+      const id = q.closest("[data-cid]").dataset.cid;
+      // Las que están en espera (sin internet) se quitan de este equipo
+      if (id[0] === "L") { ls.setJ("cola", ls.getJ("cola", []).filter(x => "L" + x.id !== id)); pintarCola(); pintar(); return; }
+      try { poner(await api("webTrjColaQuitar", +id)); } catch (er) { toast(er.red ? "Sin internet: no se puede quitar ahora una guardada en el servidor." : er.message, "bad", 6000); } return;
+    }
+    const l = lista(), b = e.target.closest("[data-cola]"); if (!b || !l.length) return;
     if (b.dataset.cola === "vaciar") {
-      if (await confirmar("Vaciar lista", `¿Quitar las ${cola.length} guardadas?`, "Vaciar", true)) { try { poner(await api("webTrjColaVaciar", o.seccion)); } catch (er) { toast(er.message, "bad", 6000); } }
+      if (!(await confirmar("Vaciar lista", `¿Quitar las ${l.length} guardadas?`, "Vaciar", true))) return;
+      ls.setJ("cola", ls.getJ("cola", []).filter(x => !(x.fn === "webTrjColaAgregar" && x.args && x.args[0] === o.seccion))); pintarCola();
+      if (cola.length) { try { poner(await api("webTrjColaVaciar", o.seccion)); } catch (er) { toast(er.red ? "Sin internet: se quitaron las de este equipo; las del servidor se quitan cuando vuelva la conexión." : er.message, "bad", 6000); pintar(); } }
+      else pintar();
       return;
     }
-    const se = o.sello ? o.sello() : "", htmls = cola.flatMap(x => paginas(x, se));
+    const se = o.sello ? o.sello() : "", htmls = l.flatMap(x => paginas(x, se));
     if (b.dataset.cola === "imp") return trjImprimir(htmls, o.orient, se);
     ocupado(b, true, "ARMANDO…");
     try { await trjPdf(htmls, o.orient, `${o.nombre}_${trjHoy().replace(/-/g, "")}.pdf`, se); }
@@ -4358,9 +4369,17 @@ function trjCola(el, o) {
     try { poner(await api("webTrjColaCopias", id, n)); } catch (er) { toast(er.message, "bad", 6000); }
   };
   pintar();
-  api("webTrjCola", o.seccion).then(poner).catch(er => { if (!cola.length) $("#" + o.id, el).innerHTML = `<div class="note warn small">NO SE PUDO CARGAR LA LISTA GUARDADA: ${h(er.message)}</div>`; });
+  api("webTrjCola", o.seccion).then(poner).catch(er => { if (!lista().length && !er.red) $("#" + o.id, el).innerHTML = `<div class="note warn small">NO SE PUDO CARGAR LA LISTA GUARDADA: ${h(er.message)}</div>`; });
+  // Cuando suben las que estaban en espera, la lista se vuelve a pedir
+  const alSubir = () => { if (!document.body.contains(caja)) return window.removeEventListener("frecs:cola-subida", alSubir); api("webTrjCola", o.seccion).then(poner).catch(() => pintar()); };
+  window.addEventListener("frecs:cola-subida", alSubir);
   return {
-    agregar: async (datos, copias) => { poner(await api("webTrjColaAgregar", o.seccion, datos, Math.max(1, Math.min(50, trjEnt(copias) || 1)))); },
+    // Sin internet: queda en espera en este equipo (se ve en la lista y se puede imprimir) y sube sola después
+    agregar: async (datos, copias) => {
+      const cp = Math.max(1, Math.min(50, trjEnt(copias) || 1));
+      try { poner(await api("webTrjColaAgregar", o.seccion, datos, cp)); }
+      catch (er) { if (!er.red) throw er; encolar("webTrjColaAgregar", [o.seccion, datos, cp], `Guardar en la lista: ${datos.sku || ""} ${datos.prod || ""}`); pintar(); }
+    },
     pintar: pintar
   };
 }
@@ -4641,6 +4660,10 @@ const rtuDatos = (t, a, val, entrada) => a.c
 const RTE_VH_MIN = 10;
 function rteVh() { const v = ls.getJ("rteVh", null); if (!v || !v.hasta || Date.now() > v.hasta) { if (v) ls.del("rteVh"); return { placa: "", verif: "", hasta: 0 }; } return v; }
 function rteVhPoner(c) { const v = Object.assign(rteVh(), c || {}); v.hasta = v.placa || v.verif ? Date.now() + RTE_VH_MIN * 60000 : 0; if (v.hasta) ls.setJ("rteVh", v); else ls.del("rteVh"); return v; }
+// Códigos de los verificadores que este equipo ya usó con internet (para imprimirlos sin conexión). Solo los usados:
+// la lista completa de códigos nunca se guarda en el equipo.
+const codVerif = id => (ls.getJ("verifCod", {}) || {})[String(id || "")] || "";
+function recordarCodVerif(id, cod) { if (!id || !cod) return; const m = ls.getJ("verifCod", {}) || {}; if (m[String(id)] !== cod) { m[String(id)] = cod; ls.setJ("verifCod", m); } }
 // Placa como se guarda: solo letras y números, en mayúscula
 const placaN = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 const placaOk = x => /^[A-Z0-9]{5,7}$/.test(x) && /[A-Z]/.test(x) && /[0-9]/.test(x);
@@ -4699,7 +4722,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
     ? trjCola(el, { id: "rtCola", seccion: "ROTULOS_T1", orient: "portrait", nombre: "Rotulos_T1", sello: rtuSello, sinCopias: true, boton: "GUARDAR Y REGISTRAR",
         hojas: x => Math.max(1, Math.min(200, trjEnt(x.d.n) || 1)),
         paginas: (x, se) => { const n = Math.max(1, Math.min(200, trjEnt(x.d.n) || 1)); return Array.from({ length: n }, (_, k) => marcaHtml(Object.assign({}, x.d, { chk: "ver", pie: Object.assign({}, x.d.pie || {}, { impreso: se }), cont: `${k + 1}/${n}` }))); },
-        etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">VENCE ${h(trjDmy(x.d.fVen) || "—")}${x.d.pie && x.d.pie.placa ? ` · PLACA ${h(x.d.pie.placa)}` : ""} · YA REGISTRADA</span>` })
+        etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">VENCE ${h(trjDmy(x.d.fVen) || "—")}${x.d.pie && x.d.pie.placa ? ` · PLACA ${h(x.d.pie.placa)}` : ""} ${x.local ? "" : " · YA REGISTRADA"}</span>` })
     : trjCola(el, { id: "rtCola", seccion: "ROTULOS", orient: "portrait", nombre: "Rotulos", sello: rtuSello, pagina: x => marcaHtml(Object.assign({ chk: "rot" }, x.d)),
     etiqueta: x => `<b>${h(x.d.sku)} · ${h(x.d.prod)}</b><br><span class="small muted">ESTIBA #${h(x.d.val)} · VENCE ${h(trjDmy(x.d.fVen) || "—")}</span>` });
   const numN = () => { const n = trjEnt(t.n); return n && n > 0 ? Math.min(200, n) : 0; };
@@ -4778,8 +4801,9 @@ async function vistaRotulos(el, p, vigente, entrada) {
       if (a) previa();
     };
     vf.onchange = () => { rteVhPoner({ verif: vf.value }); avisoPlaca(); previa(); };
+    if (!S.verifs) S.verifs = ls.getJ("verifsLista", null);
     if (S.verifs) pintarVerifs(S.verifs);
-    api("webVerificadores").then(l => { if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });
+    api("webVerificadores").then(l => { ls.setJ("verifsLista", l); if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });
     avisoPlaca();
     // Imprimir y registrar, o guardar y registrar (la entrada queda registrada ya; los rótulos salen después desde la lista)
     const registrar = async guardar => {
@@ -4792,12 +4816,32 @@ async function vistaRotulos(el, p, vigente, entrada) {
       if ((S.verifs || []).length && !vh.verif) { falta("Escoge el verificador.", vf); return; }
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
-      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: vh.verif || "" };
+      // cliente: código único de esta entrada (si se corta la conexión y se sube otra vez, no queda doble)
+      const datos = { sku: a.c.sku, prod: trjMay(a.c.prod), pres: a.c.pres || "", vence: t.vence, env: a.fp, lim: a.fl, cpe: cp, cpeSku: trjEnt(a.c.cantEst), est: n, tot: cp !== null ? Math.round(cp * n) : null, placa: placa, verif: vh.verif || "",
+        cliente: "E" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
       const btn = $(guardar ? "#rtOk" : "#rtImp", el); ocupado(btn, true, "REGISTRANDO…");
-      const hacer = (cod, nueva) => guardar ? guardarT1(n, cod, placa, nueva) : (nueva ? registrada(n, cod) : imprimir(n, cod));
+      const hacer = (cod, nueva) => { if (cod && vh.verif) recordarCodVerif(vh.verif, cod); return guardar ? guardarT1(n, cod, placa, nueva) : (nueva ? registrada(n, cod) : imprimir(n, cod)); };
+      // Sin internet: se imprime (o se guarda) ya; la entrada queda en espera en el equipo con su hora real y sube sola
+      // al volver la conexión. El código del verificador sale si este equipo ya lo conoce (lo usó antes con internet).
+      const sinInternet = () => {
+        const d2 = Object.assign({}, datos, { en: new Date().toISOString() }), cod = codVerif(vh.verif);
+        const seguir = () => {
+          encolar("webEntradaRegistrar", [d2, true], `Entrada ${datos.sku} · ${datos.prod} · ${n} ${n === 1 ? "estiba" : "estibas"} · vence ${trjDmy(datos.vence)} · placa ${placa}`);
+          hacer(cod, true);
+          if (vh.verif && !cod) toast("Sin internet y este equipo aún no conoce el código de ese verificador: el rótulo sale sin código (la entrada sí queda con el verificador).", "warn", 8000);
+        };
+        const antes = ls.getJ("cola", []).find(x => x.fn === "webEntradaRegistrar" && x.args[0] && x.args[0].sku === datos.sku && x.args[0].vence === datos.vence && Date.now() - Date.parse(x.args[0].en) < 30 * 60000);
+        if (!antes) return seguir();
+        const min = Math.max(1, Math.round((Date.now() - Date.parse(antes.args[0].en)) / 60000));
+        const c = abrirModal(`<h3>¿Es otra entrada?</h3><p>Hace <b>${min} min</b>, en este equipo y sin internet, se registró este mismo producto con la misma fecha de vencimiento: <b>${h(datos.sku)} · ${h(datos.prod)}</b>, vence ${h(trjDmy(datos.vence))}, <b>${fm(antes.args[0].est)} estibas</b>.</p>
+          <p class="small muted">Si es la misma (se dañó un rótulo o no salió), solo ${guardar ? "guárdala" : "reimprime"}: no se cuenta doble.</p>
+          <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn" id="reSolo">${guardar ? "Solo guardar (sin registrar)" : "Solo reimprimir"}</button><button class="btn trj-b-imp" id="reOtra">Es otra entrada: registrar</button></div>`);
+        $("#reSolo", c).onclick = () => { cerrarModal(true); hacer(cod, false); };
+        $("#reOtra", c).onclick = () => { cerrarModal(true); seguir(); };
+      };
       let r;
       try { r = await api("webEntradaRegistrar", datos, false); }
-      catch (er) { ocupado(btn, false); toast(er.message, "bad", 6000); return; }
+      catch (er) { ocupado(btn, false); if (er.red || er.tarde) return sinInternet(); toast(er.message, "bad", 6000); return; }
       ocupado(btn, false);
       if (r && r.repetida) {
         const x = r.repetida, min = Math.max(1, Math.round((x.horas || 0) * 60));
@@ -4808,7 +4852,11 @@ async function vistaRotulos(el, p, vigente, entrada) {
         $("#reOtra", c).onclick = async () => {
           const b2 = $("#reOtra", c); ocupado(b2, true);
           try { const r2 = await api("webEntradaRegistrar", datos, true); ocupado(b2, false); cerrarModal(true); hacer(r2 && r2.verif, true); }
-          catch (er) { ocupado(b2, false); toast(er.message, "bad", 6000); }
+          catch (er) {
+            ocupado(b2, false);
+            if (er.red || er.tarde) { cerrarModal(true); encolar("webEntradaRegistrar", [Object.assign({}, datos, { en: new Date().toISOString() }), true], `Entrada ${datos.sku} · ${datos.prod} · ${n} est. · vence ${trjDmy(datos.vence)} · placa ${placa}`); hacer(r.verif || codVerif(vh.verif), true); return; }
+            toast(er.message, "bad", 6000);
+          }
         };
         return;
       }

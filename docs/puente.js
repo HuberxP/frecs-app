@@ -609,7 +609,9 @@
         webRotacionQuitar: a => ["rotacion_quitar", { p_sku: String(a[1] || "") }],
         webRotacionGuardar: a => ["rotacion_guardar", { p_sku: String(a[1] || ""), p_datos: a[2] || {} }],
         webSkuKa: a => ["sku_ka_datos", {}],
-        webSkuKaPoner: a => ["sku_ka_poner", { p_sku: String(a[1] || ""), p_sale: a[2] === true ? true : a[2] === false ? false : null }]
+        webSkuKaPoner: a => ["sku_ka_poner", { p_sku: String(a[1] || ""), p_sale: a[2] === true ? true : a[2] === false ? false : null }],
+        webSkuCanales: a => ["sku_canales_datos", {}],
+        webSkuCanalesGuardar: a => ["sku_canales_guardar", { p_filas: Array.isArray(a[1]) ? a[1] : [] }]
       };
       if (VERF[fn]) { const [f, p] = VERF[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }
       if (ENTR[fn]) { const [f, p] = ENTR[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }

@@ -2235,6 +2235,17 @@ body.con-aviso:not(.con-sync) #syncBtn, body.con-aviso:not(.con-sync) [data-tg],
 .cb-ley i { display: inline-block; width: 18px; height: 9px; border-radius: 4px; margin-right: 5px; vertical-align: middle; }
 .cb-l-ok { background: #1aa260; } .cb-l-no { background-color: #d5d9de; background-image: repeating-linear-gradient(45deg, #d5d9de 0 4px, #eef0f2 4px 8px); } .cb-l-cp { background: #f29900; }
 .cb-venc { font-weight: 700; color: #a50e0e; background: #fce8e6; border-radius: 8px; padding: 8px 10px; }
+/* Zona «forzado»: después de los días preferidos, mientras el canal todavía lo acepta forzadamente */
+.cb-f { position: absolute; top: 0; bottom: 0; background-color: #9fd9b5; background-image: repeating-linear-gradient(45deg, #7cc99a 0 5px, #b9e6c9 5px 10px); }
+.cb-l-f { background-color: #9fd9b5; background-image: repeating-linear-gradient(45deg, #7cc99a 0 4px, #b9e6c9 4px 8px); }
+.cb-fz .cb-k { color: #137333; } .cb-fz .cb-x { color: #137333; }
+/* Canales de salida en la hoja Sku */
+.can-g { display: grid; gap: 4px; }
+.can-r { display: grid; grid-template-columns: 74px 74px 1fr; align-items: center; gap: 8px; }
+.can-ch { display: flex; align-items: center; gap: 6px; cursor: pointer; } .can-ch input { width: 18px; height: 18px; accent-color: var(--cyan, #1d3fcf); }
+.can-f { display: flex; align-items: center; gap: 6px; margin: 0; } .can-f span { font-size: 11px; color: var(--muted, #5f6368); }
+.can-f input { width: 72px; min-height: 34px; padding: 4px 8px; font-size: 14px; }
+.can-ay { margin: 6px 0 0; }
 /* Ventana de sugerencia */
 .sg-l { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .sg-i { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; background: rgba(120,140,170,.12); line-height: 1.4; }

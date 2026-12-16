@@ -1625,7 +1625,7 @@ function filaProducto(c, opts) {
   const ab = abierto(opts.grupo || "pf", c.sku);
   const v = x => x === null || x === undefined || x === "" ? `<span class="muted">—</span>` : h(x);
   const campos = [["Presentación", c.pres], ["Cubicaje", c.cub], ["Piso", c.piso], [planchaEt(c), c.plancha], ["Cant x estiba", cantEstTxt(c)]]
-    .concat(opts.todo ? [["Empaque", c.empE || c.emp], ["Factor cajas", c.fac], ["Est. por cara", c.estCara], ["Vida útil (días)", c.vida], ["Mínimo (pocos)", c.minimo], ["Días T1", c.t1], ["Días T2", c.t2], ["Días KA", c.ka], ["Contexto", c.ctx]] : [])
+    .concat(opts.todo ? [["Empaque", c.empE || c.emp], ["Factor cajas", c.fac], ["Est. por cara", c.estCara], ["Vida útil (días)", c.vida], ["Mínimo (pocos)", c.minimo], ["Días T1", c.t1], ["Días T2", c.t2], ["Días KA", c.ka], ["Canales de salida", canalTxt(c.sku)], ["Contexto", c.ctx]] : [])
     .concat(opts.revisar ? [["✓ Revisado", c.rev || "Sin revisar"]] : []);
   // ✓ Revisado (hoja Sku): el chulito se marca cuando ya se actualizó toda la información del producto
   const chu = opts.revisar ? `<button type="button" class="chu ${c.rev ? "on" : ""}" data-rev="${h(c.sku)}" aria-pressed="${c.rev ? "true" : "false"}" title="${c.rev ? `Revisado: ${h(c.rev)} (toca para quitarlo)` : "Marcar como revisado: ya está actualizada toda su información"}" aria-label="${c.rev ? "Revisado" : "Marcar como revisado"}">✓</button>` : "";
@@ -1646,7 +1646,7 @@ function detalleProducto(c) {
       <div class="dp-acc"><button class="btn sm primary" data-sku="${h(c.sku)}">📡 Ver stock</button>${puede("administrador") ? `<button class="btn sm" data-ed="${h(c.sku)}">✎ Editar</button>` : ""}</div></div>
     ${fis.length ? "" : `<div class="note bad dp-sin">Sin existencias físicas en bodega.</div>`}
     ${g("📦 Estiba y presentación", [["Cant x estiba", cantEstTxt(c), "dp-est"], ["Presentación", c.pres], ["Empaque", empDe(c)], ["Unidades por caja", c.fac], ["Cubicaje", c.cub], ["Piso", c.piso], [planchaEt(c), c.plancha], ["Est. por cara", c.estCara]])}
-    ${g("🚦 Reglas", [["Vida útil", c.vida ? c.vida + " días" : ""], ["Mínimo (pocos)", c.minimo || "10 (general)"], ["Días T1", c.t1], ["Días T2", c.t2], ["Días KA", c.ka], ["Contexto", c.ctx]])}
+    ${g("🚦 Reglas", [["Vida útil", c.vida ? c.vida + " días" : ""], ["Mínimo (pocos)", c.minimo || "10 (general)"], ["Días T1", c.t1], ["Días T2", c.t2], ["Días KA", c.ka], ["Sale por", canalTxt(c.sku, canalMins(c.sku))], ["Contexto", c.ctx]])}
   </article>`;
 }
 VISTAS.producto = async (el, p, vigente) => {
@@ -4906,21 +4906,38 @@ function canalMins(sku) {
   const v = (x, y) => { const n = trjNum(x); return n !== null ? n : (trjNum(y) !== null ? trjNum(y) : null); };
   return { T1: v(c.t1, m.T1), T2: v(trjT2(c), m.T2), KA: v(c.ka, m.KA) };
 }
-// ¿Sale por KA? A mano (sí / no) o automático: se contó en KA en las conciliaciones de 60 días o hoy está en un módulo KA
-function saleKA(sku, kd) {
-  kd = kd || S.skuKa || {};
-  const man = kd.manual ? kd.manual[sku] : undefined;
-  if (man === true || man === false) return { si: man, como: "a mano" };
-  if ((kd.auto || []).includes(sku)) return { si: true, como: "automático: se ha contado en KA" };
-  if ((S.inv || []).some(i => i.s === sku && i.esKA && i.fis)) return { si: true, como: "automático: hay producto en módulos KA" };
-  return { si: false, como: "automático: no se ha visto en KA" };
+// Canales por producto (apartado «Canales de salida» de la hoja Sku): por cuáles sale (sin dato = por los tres)
+// y, si se quiere, los días mínimos forzados de cada canal (p. ej. KA 120 preferido, 90 forzado).
+S.skuCan = S.skuCan || ls.getJ("skuCanales", null);
+async function cargarCanales(forzar) {
+  if (S.skuCan && !forzar && S._skuCanT && Date.now() - S._skuCanT < 120000) return S.skuCan;
+  try { S.skuCan = await api("webSkuCanales"); S._skuCanT = Date.now(); ls.setJ("skuCanales", S.skuCan); } catch (e) { S.skuCan = S.skuCan || {}; }
+  return S.skuCan;
 }
-// Canales de un vencimiento: hasta cuándo puede salir por cada uno
-function canalesDe(v, mins, hoy, ka) {
+function canalCfg(sku) {
+  const x = (S.skuCan || {})[sku] || {}, n = v => { const k = trjNum(v); return k !== null && k >= 0 ? k : null; };
+  return { T1: x.T1 !== false, T2: x.T2 !== false, KA: x.KA !== false, f: { T1: n(x.fT1), T2: n(x.fT2), KA: n(x.fKA) }, hay: !!(S.skuCan || {})[sku], por: x.por || "", en: x.en || "" };
+}
+// Compatibilidad: «¿sale por KA?» ahora lo dice la hoja Sku
+function saleKA(sku) { const c = canalCfg(sku); return { si: c.KA, como: "hoja Sku", cfg: c }; }
+// Resumen corto: «T1 · T2 · KA (forzado 90 d)»
+function canalTxt(sku, mins) {
+  const c = canalCfg(sku), ks = ROT_CAN.filter(k => c[k]);
+  if (!ks.length) return "Ningún canal";
+  return ks.map(k => `${k}${mins && mins[k] !== null && mins[k] !== undefined ? ` ${mins[k]} d` : ""}${c.f[k] !== null && (!mins || mins[k] === null || c.f[k] < mins[k]) ? ` (forzado ${c.f[k]} d)` : ""}`).join(" · ") + (ks.length < 3 ? ` · no sale por ${ROT_CAN.filter(k => !c[k]).join(", ")}` : "");
+}
+// Canales de un vencimiento: hasta cuándo puede salir por cada uno (preferido) y, si hay, hasta cuándo forzado.
+// «cfg» = canalCfg(sku); si llega true/false (versión vieja) se toma como «sale por KA».
+function canalesDe(v, mins, hoy, cfg) {
+  if (typeof cfg !== "object" || cfg === null) cfg = { T1: true, T2: true, KA: cfg !== false, f: {} };
   return ROT_CAN.map(k => {
     const m = mins[k], lim = v && m !== null && m !== undefined ? trjMenos(v, m) : "";
-    const noAplica = k === "KA" && !ka;
-    return { k, min: m, lim, falta: lim ? rotDias(hoy, lim) : null, noAplica, abierto: !noAplica && lim && rotDias(hoy, lim) >= 0 };
+    const noAplica = !cfg[k];
+    const fm0 = cfg.f ? cfg.f[k] : null, fmin = fm0 !== null && fm0 !== undefined && (m === null || m === undefined || fm0 < m) ? fm0 : null;
+    const limF = v && fmin !== null ? trjMenos(v, fmin) : "";
+    const falta = lim ? rotDias(hoy, lim) : null, faltaF = limF ? rotDias(hoy, limF) : null;
+    const abierto = !noAplica && !!lim && falta >= 0, forzado = !noAplica && !abierto && !!limF && faltaF >= 0;
+    return { k, min: m, lim, falta, noAplica, abierto, fmin, limF, faltaF, forzado, sale: abierto || forzado };
   });
 }
 // Barras por canal: verde = todavía puede salir por ese canal; gris = ya no; naranja = carpa (los últimos 30 días)
@@ -4929,18 +4946,24 @@ function canalesBarras(v, mins, hoy, ka, titulo) {
   const dTot = rotDias(hoy, v);
   if (dTot < 0) return `<div class="cb"><div class="cb-tit">${h(titulo || "Canales")}</div><div class="cb-venc">🛑 Venció el ${rotDmy(v)}: ya no sale por ningún canal.</div></div>`;
   const tot = Math.max(1, dTot), pct = x => Math.max(0, Math.min(100, x / tot * 100));
+  const dd = n => `${n} ${n === 1 ? "día" : "días"}`;
   const fila = c => {
-    const verde = c.noAplica ? 0 : pct(c.falta === null ? 0 : c.falta);
-    const txt = c.noAplica ? "No sale por KA" : c.falta === null ? "Sin días mínimos" : c.falta >= 0 ? `hasta el <b>${rotDmy(c.lim)}</b> · ${c.falta} ${c.falta === 1 ? "día" : "días"}` : `cerró el ${rotDmy(c.lim)}`;
-    return `<div class="cb-r ${c.noAplica ? "cb-na" : c.abierto ? "cb-si" : "cb-no"}"><span class="cb-k">${h(c.k)}<small>${c.min !== null ? `${c.min} d` : ""}</small></span>
-      <div class="cb-t">${c.noAplica ? "" : `<i class="cb-ok" style="width:${verde}%"></i>`}</div><span class="cb-x">${txt}</span></div>`;
+    const verde = c.noAplica ? 0 : pct(c.falta === null ? 0 : Math.max(0, c.falta)), amar = c.noAplica || c.faltaF === null ? 0 : Math.max(0, pct(Math.max(0, c.faltaF)) - verde);
+    const fz = c.fmin !== null ? ` · forzado hasta el ${rotDmy(c.limF)}` : "";
+    const txt = c.noAplica ? `No sale por ${h(c.k)}` : c.falta === null ? "Sin días mínimos"
+      : c.abierto ? `hasta el <b>${rotDmy(c.lim)}</b> · ${dd(c.falta)}${fz}`
+      : c.forzado ? `<b>forzado</b> hasta el <b>${rotDmy(c.limF)}</b> · ${dd(c.faltaF)}`
+      : `cerró el ${rotDmy(c.limF || c.lim)}${c.fmin !== null ? " (forzado)" : ""}`;
+    return `<div class="cb-r ${c.noAplica ? "cb-na" : c.abierto ? "cb-si" : c.forzado ? "cb-fz" : "cb-no"}"><span class="cb-k">${h(c.k)}<small>${c.min !== null ? `${c.min} d` : ""}${c.fmin !== null ? ` · F ${c.fmin}` : ""}</small></span>
+      <div class="cb-t">${c.noAplica ? "" : `<i class="cb-ok" style="width:${verde}%"></i>${amar > 0 ? `<i class="cb-f" style="left:${verde}%;width:${amar}%"></i>` : ""}`}</div><span class="cb-x">${txt}</span></div>`;
   };
+  const hayF = canalesDe(v, mins, hoy, ka).some(c => c.fmin !== null && !c.noAplica);
   const carpaIni = pct(dTot - ROT_CARPA);
   return `<div class="cb"><div class="cb-tit">${h(titulo || "Por dónde puede salir")}</div>
     <div class="cb-esc"><span>Hoy</span><span>Vence ${rotDmy(v)} · ${dTot} ${dTot === 1 ? "día" : "días"}</span></div>
     ${canalesDe(v, mins, hoy, ka).map(fila).join("")}
     <div class="cb-r cb-carpa"><span class="cb-k">Carpa<small>≤ ${ROT_CARPA} d</small></span><div class="cb-t"><i class="cb-cp" style="left:${carpaIni}%;width:${100 - carpaIni}%"></i></div><span class="cb-x">${dTot <= ROT_CARPA ? "<b>ya</b>" : `desde el ${rotDmy(trjMenos(v, ROT_CARPA))}`}</span></div>
-    <div class="cb-ley"><span><i class="cb-l-ok"></i>puede salir</span><span><i class="cb-l-no"></i>ya no</span><span><i class="cb-l-cp"></i>carpa</span></div></div>`;
+    <div class="cb-ley"><span><i class="cb-l-ok"></i>puede salir</span>${hayF ? `<span><i class="cb-l-f"></i>forzado</span>` : ""}<span><i class="cb-l-no"></i>ya no</span><span><i class="cb-l-cp"></i>carpa</span></div></div>`;
 }
 // Ritmo de salida de la bodega (cajas por día): con 7 días o más de foto diaria
 function rotRitmo(sku, rit) {
@@ -4956,7 +4979,7 @@ function rotProyectar(lotes, ritmo, hoy) {
   let t = 0, sale = 0;
   const sobran = [];
   lotes.filter(l => l.bod > 0).forEach(l => {
-    const lims = l.canales.filter(k => !k.noAplica && k.lim).map(k => k.lim).sort((a, b) => tV(b) - tV(a));
+    const lims = l.canales.filter(k => !k.noAplica && (k.limF || k.lim)).map(k => k.limF || k.lim).sort((a, b) => tV(b) - tV(a));
     const fin = lims[0] || l.v, d = fin ? rotDias(hoy, fin) : 1e5;
     let va = 0;
     if (r > 0 && d > t) va = Math.min(l.bod, r * (d - t));
@@ -4971,7 +4994,7 @@ function rotArmar(x, d) {
   const hoy = d.hoy, c = trjCat(x.sku) || { sku: x.sku, prod: x.sku };
   const filas = (S.inv || []).filter(i => i.s === x.sku && i.fis && !esPncFrescura(i));
   const f0 = filas[0] || (S.inv || []).find(i => i.s === x.sku) || null;
-  const mins = canalMins(x.sku), ka = saleKA(x.sku, d.ka);
+  const mins = canalMins(x.sku), ka = saleKA(x.sku), cfg = ka.cfg;
   const cpe = trjNum(c.cantEst) || (f0 && f0.cpe) || null, em = (f0 && f0.emp) || c.emp || "Cajas";
   const aj = (x.ajustes && x.ajustes.lotes) || {};
   const grupos = {};
@@ -4992,7 +5015,7 @@ function rotArmar(x, d) {
     const env = g.v && trjNum(c.vida) ? trjMenos(g.v, trjNum(c.vida)) : "";
     return Object.assign(g, { cajasWms: g.c, cajas, ajustado, bod: g.c ? g.bodW * cajas / g.c : 0, est: cpe ? cajas / cpe : g.e, d: dd,
       ent: ent ? ent.rec : (carga ? carga.slice(0, 10) : ""), entFuente: ent ? "entrada" : (carga ? "wms" : ""), diasBod: ent ? rotDias(ent.rec, hoy) : (carga ? rotDias(carga.slice(0, 10), hoy) : null),
-      edad: env ? rotDias(env, hoy) : null, canales: canalesDe(g.v, mins, hoy, ka.si) });
+      edad: env ? rotDias(env, hoy) : null, canales: canalesDe(g.v, mins, hoy, cfg) });
   }).filter(l => l.cajas > 0 || l.ajustado);
   const total = lotes.reduce((s, l) => s + l.cajas, 0), bodega = lotes.reduce((s, l) => s + l.bod, 0), totEst = cpe ? total / cpe : lotes.reduce((s, l) => s + (l.est || 0), 0);
   const primero = lotes.find(l => l.cajas > 0 && l.v) || null;
@@ -5000,43 +5023,50 @@ function rotArmar(x, d) {
   // Semáforo con el lote que vence primero y la proyección
   let nivel = "ok", estado = lotes.length ? "" : "Sin existencias en el WMS", consejo = "";
   if (primero) {
-    const ab = primero.canales.filter(k => k.abierto);
+    const ab = primero.canales.filter(k => k.abierto), fz = primero.canales.filter(k => k.forzado);
     if (primero.d < 0) { nivel = "mal"; estado = `Vencido hace ${-primero.d} ${-primero.d === 1 ? "día" : "días"}`; }
     else if (primero.d <= ROT_CARPA) { nivel = "mal"; estado = `Vence en ${primero.d} días: es hora de carpa`; }
+    else if (!ab.some(k => k.k !== "T2") && fz.length) { nivel = "mal"; estado = `Solo sale forzado por ${fz.map(k => k.k).join(", ")} · vence en ${primero.d} días`; }
     else if (!ab.length) { nivel = "mal"; estado = `Ya no cumple los días de ningún canal · vence en ${primero.d} días`; }
     else if (ab.every(k => k.k === "T2")) { nivel = "mal"; estado = `Solo le queda T2 · vence en ${primero.d} días`; }
     else if (primero.d <= 60 || ab.length < primero.canales.filter(k => !k.noAplica).length) { nivel = "warn"; estado = `Vence en ${primero.d} días`; }
     else estado = `Vence en ${primero.d} días`;
     if (primero.d >= 0 && primero.cajas < total) estado += ` · ${fm(primero.cajas)} de ${fm(total)} ${em.toLowerCase()}`;
     const cierra = ab.slice().sort((p, q) => p.falta - q.falta)[0];
-    consejo = ab.length ? `Puede salir por ${ab.map(k => k.k).join(", ")} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)})` : "Hay que gestionar una salida especial antes del vencimiento";
+    const fz1 = fz.slice().sort((p, q) => q.faltaF - p.faltaF)[0];
+    consejo = ab.length ? `Puede salir por ${ab.map(k => k.k).join(", ")} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)})${fz.length ? ` · forzado por ${fz.map(k => k.k).join(", ")}` : ""}`
+      : fz1 ? `Ya pasó los días preferidos: forzado por ${fz1.k} hasta el ${rotDmy(fz1.limF)} (${fz1.faltaF} ${fz1.faltaF === 1 ? "día" : "días"})` : "Hay que gestionar una salida especial antes del vencimiento";
   }
   if (proy && proy.sobra > 0 && bodega > 0) { const sev = proy.sobra >= bodega * 0.2 ? "mal" : "warn"; if (ROT_NIV[sev] < ROT_NIV[nivel]) nivel = sev; }
   const hist = (x.hist || []).filter(p => p.bod !== null && p.bod !== undefined).map(p => ({ dia: p.dia, c: Number(p.bod) || 0 }));
   let quieto = null;
   if (hist.length > 1) { const u = hist[hist.length - 1].c; let k = hist.length - 1; while (k > 0 && hist[k - 1].c === u) k--; quieto = hist[k].dia; }
   const diasBod = lotes.reduce((m, l) => l.diasBod !== null && l.diasBod > m ? l.diasBod : m, -1);
-  return { x, c, sku: x.sku, prod: trjMay(c.prod || (f0 && f0.p) || x.sku), emp: em, cpe, mins, ka, lotes, total, bodega, totEst, primero, nivel, estado, consejo,
+  return { x, c, sku: x.sku, prod: trjMay(c.prod || (f0 && f0.p) || x.sku), emp: em, cpe, mins, ka, cfg, lotes, total, bodega, totEst, primero, nivel, estado, consejo,
     hist, quieto, diasBod: diasBod >= 0 ? diasBod : null, hayAjuste: lotes.some(l => l.ajustado), hoy, ritmo, proy, pnc: (S.inv || []).filter(i => i.s === x.sku && i.fis && esPncFrescura(i)).reduce((s, i) => s + (Number(i.c) || 0), 0) };
 }
 // Sugerencia para un lote: por dónde sacarlo, si va a carpa y si conviene negociar
 function rotSugerencia(r, l) {
   const em = String(r.emp || "cajas").toLowerCase(), out = [];
   const ab = l.canales.filter(k => k.abierto), t1 = ab.find(k => k.k === "T1"), ka = ab.find(k => k.k === "KA"), t2 = ab.find(k => k.k === "T2");
+  const fz = l.canales.filter(k => k.forzado), kaF = fz.find(k => k.k === "KA"), fzMej = ["T1", "KA", "T2"].map(k => fz.find(x => x.k === k)).find(Boolean);
+  const dd = n => `${n} ${n === 1 ? "día" : "días"}`;
   const sob = r.proy ? (r.proy.sobran.find(s => s.v === l.v) || { c: 0 }).c : null;
   let urg = "ok";
   if (l.d === null) out.push({ ic: "❔", t: "Sin fecha de vencimiento en el WMS: revisar el lote antes de decidir." });
   else if (l.d < 0) { urg = "mal"; out.push({ ic: "🛑", t: `<b>Vencido</b> hace ${-l.d} días: separar, mantener bloqueado y reportarlo para la baja.` }); }
   else if (l.d <= ROT_CARPA) { urg = "mal"; out.push({ ic: "⛺", t: `<b>Moverlo a carpa ya</b>: le quedan ${l.d} días y con ${ROT_CARPA} o menos no sale por un canal normal. Gestionar una salida especial antes del ${rotDmy(l.v)}.` }); }
   else if (t1) {
-    out.push({ ic: "✅", t: `<b>Sacarlo por T1</b> mientras se pueda: hasta el ${rotDmy(t1.lim)} (${t1.falta} días).${ka ? ` También por <b>KA</b> hasta el ${rotDmy(ka.lim)}.` : ""}` });
+    out.push({ ic: "✅", t: `<b>Sacarlo por T1</b> mientras se pueda: hasta el ${rotDmy(t1.lim)} (${t1.falta} días).${ka ? ` También por <b>KA</b> hasta el ${rotDmy(ka.lim)}${ka.fmin !== null ? ` (forzado hasta el ${rotDmy(ka.limF)})` : ""}.` : kaF ? ` Por <b>KA</b> solo forzado, hasta el ${rotDmy(kaF.limF)}.` : ""}` });
     if (t1.falta <= 15) { urg = "warn"; out.push({ ic: "⏰", t: `T1 cierra en ${t1.falta} días: dale prioridad en el consumo de T1 desde ya.` }); }
-  } else if (ka) { urg = "warn"; out.push({ ic: "🟠", t: `<b>Ya no sale por T1. Sacarlo por KA ya</b>: hasta el ${rotDmy(ka.lim)} (${ka.falta} días).` }); }
+  } else if (ka) { urg = "warn"; out.push({ ic: "🟠", t: `<b>${l.canales.find(k => k.k === "T1" && !k.noAplica) ? "Ya no sale por T1. " : ""}Sacarlo por KA ya</b>: hasta el ${rotDmy(ka.lim)} (${ka.falta} días)${ka.fmin !== null ? `; forzado se puede hasta el ${rotDmy(ka.limF)}` : ""}.${fz.find(k => k.k === "T1") ? ` Por T1 todavía entra forzado hasta el ${rotDmy(fz.find(k => k.k === "T1").limF)}.` : ""}` }); }
+  else if (fzMej) { urg = "mal"; out.push({ ic: "⚠️", t: `<b>Sacarlo forzado por ${fzMej.k} ya</b>: pasó los ${fzMej.min} días preferidos, pero forzado (${fzMej.fmin} días) sale hasta el ${rotDmy(fzMej.limF)} (${dd(fzMej.faltaF)}).${fz.length > 1 ? ` También forzado por ${fz.filter(k => k !== fzMej).map(k => `${k.k} hasta el ${rotDmy(k.limF)}`).join(", ")}.` : ""}${t2 ? ` Por T2 hasta el ${rotDmy(t2.lim)}.` : ""} Avisar para que lo prioricen.` }); }
   else if (t2) { urg = "mal"; out.push({ ic: "🔴", t: `<b>Salida urgente</b>: ya no sale por T1${l.canales.find(k => k.k === "KA" && !k.noAplica) ? " ni por KA" : ""} y solo le queda T2 hasta el ${rotDmy(t2.lim)} (${t2.falta} días). Por T2 no alcanza a salir: pedir que lo prioricen o negociar.` }); }
   else { urg = "mal"; out.push({ ic: "🔴", t: `Ya no cumple los días de ningún canal: gestionar una salida especial (o carpa) antes del ${rotDmy(l.v)}.` }); }
-  if (l.canales.find(k => k.k === "KA" && k.noAplica) && l.d > ROT_CARPA) out.push({ ic: "🏬", t: `Este producto no sale por KA (${h(r.ka.como)}). Si sí sale, márcalo abajo y la sugerencia cambia.` });
+  const na = l.canales.filter(k => k.noAplica).map(k => k.k);
+  if (na.length && l.d > ROT_CARPA) out.push({ ic: "🏬", t: `Este producto no sale por ${na.join(" ni por ")} (según la hoja Sku). Si no es así, cámbialo en «Canales de salida» del producto.` });
   // ¿Es mucho producto para el tiempo que le queda?
-  const ult = ab.slice().sort((p, q) => q.falta - p.falta)[0];
+  const ult = ab.concat(fz).map(k => Object.assign({}, k, { falta: k.forzado || k.fmin !== null ? k.faltaF : k.falta, lim: k.forzado || k.fmin !== null ? k.limF : k.lim })).sort((p, q) => q.falta - p.falta)[0];
   const muchoSinRitmo = r.proy === null && ult && r.cpe && l.cajas >= 10 * r.cpe && ult.falta <= 45;
   if ((sob && sob > 0) || muchoSinRitmo) {
     if (urg === "ok") urg = "warn";
@@ -5115,7 +5145,7 @@ function rotHoja(r, o) {
       ${kpi("Vence primero", first ? rotDmy(first.v) : "—", first ? (first.d < 0 ? `vencido hace ${-first.d} días` : `faltan ${first.d} días`) : "", first && first.d <= ROT_CARPA ? "rojo" : first && first.d <= 60 ? "nar" : "")}
       ${kpi("En bodega", r.diasBod !== null ? `${r.diasBod} días` : "—", r.diasBod !== null ? "desde lo más viejo" : "")}
       ${kpi("Proyección", proyCorta, r.proy ? (r.proy.r > 0 ? `${rotNum(r.proy.r)}/día en bodega` : "la bodega no lo saca") : "se calcula con 7 días de foto", r.proy && r.proy.sobra ? "rojo" : "")}</div>
-    ${first ? canalesBarras(first.v, r.mins, r.hoy, r.ka.si, `Por dónde puede salir el lote que vence el ${rotDmy(first.v)}`) : ""}
+    ${first ? canalesBarras(first.v, r.mins, r.hoy, r.cfg, `Por dónde puede salir el lote que vence el ${rotDmy(first.v)}`) : ""}
     ${rotProyHtml(r)}
     <div class="rtc-st">Lotes en el WMS${r.pnc ? ` <span class="rtc-st-n">(sin ${fm(r.pnc)} ${h(em.toLowerCase())} bloqueadas por PNC frescura)</span>` : ""}</div>
     <div class="rtc-tab-w"><table class="rtc-tab"><thead><tr><th>Vence</th><th class="num">${h(em)}</th><th class="num">Estibas</th><th>Estado</th><th>Canales</th><th>En bodega</th>${o.img ? "<th>Sugerencia</th>" : ""}</tr></thead><tbody>${lotesH}</tbody></table></div>
@@ -5168,25 +5198,20 @@ function rotModalSug(r, l, alCambiarKA) {
   const c = abrirModal(`<h3>💡 Sugerencia · lote que vence el ${h(rotDmy(l.v))}</h3>
     <p class="muted small">${h(r.prod)} · SKU ${h(r.sku)} · ${fm(l.cajas)} ${h(String(r.emp || "cajas").toLowerCase())}${l.est ? ` (${fm(l.est)} estibas)` : ""} · ${h(l.mods.join(", "))}</p>
     <div class="sg-l">${sg.items.map(i => `<div class="sg-i"><span class="sg-ic">${i.ic}</span><div>${i.t}</div></div>`).join("")}</div>
-    ${canalesBarras(l.v, r.mins, r.hoy, r.ka.si, "Canales de este lote")}
-    <div class="sg-ka"><b>🏬 ¿Sale por KA?</b> <span class="small muted">${r.ka.si ? "Sí" : "No"} (${h(r.ka.como)})</span>
-      ${puedeEd ? `<div class="seg seg-sm" id="sgKa"><button data-ka="1">Sí sale</button><button data-ka="0">No sale</button><button data-ka="">Automático</button></div>` : ""}</div>
+    ${canalesBarras(l.v, r.mins, r.hoy, r.cfg, "Canales de este lote")}
+    <div class="sg-ka"><b>🏬 Canales (hoja Sku):</b> <span class="small muted">${h(canalTxt(r.sku, r.mins))}</span>
+      ${puede("administrador") ? `<button class="btn sm" id="sgCan">✎ Cambiar canales</button>` : ""}</div>
     <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="sgCopiar">📋 Copiar</button>${typeof modalMarcar === "function" && l.mods.length ? `<button class="btn primary" id="sgMarcar">🚚 Marcar consumo</button>` : ""}</div>`);
   $("#sgCopiar", c).onclick = async () => { try { await navigator.clipboard.writeText(rotSugTexto(r, l)); toast("Sugerencia copiada: pégala en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
   const mk = $("#sgMarcar", c); if (mk) mk.onclick = () => { const it = l.items.slice().sort((a, b) => (a.esOp - b.esOp) || cmpMod(a, b))[0]; cerrarModal(true); modalMarcar(r.sku, it.m, l.v); };
-  const ka = $("#sgKa", c);
-  if (ka) ka.onclick = async e => {
-    const b = e.target.closest("[data-ka]"); if (!b) return;
-    const v = b.dataset.ka === "" ? null : b.dataset.ka === "1";
-    try { S.skuKa = await api("webSkuKaPoner", r.sku, v); cerrarModal(true); toast(v === null ? "KA: lo decide Frecs" : v ? "Marcado: sale por KA" : "Marcado: no sale por KA", "ok", 2500); if (alCambiarKA) alCambiarKA(); }
-    catch (er) { toast(er.message, "bad", 6000); }
-  };
+  const cn = $("#sgCan", c);
+  if (cn) cn.onclick = () => { cerrarModal(true); modalCanales(r.sku, () => { if (alCambiarKA) alCambiarKA(); }); };
 }
 VISTAS.rotacion = async (el, p, vigente) => {
   const [, , d0] = await Promise.all([cargarCat(), cargarInv().catch(() => null), api("webRotacion")]);
   if (!vigente()) return;
   let d = d0, editando = "", verCand = 10;
-  S.skuKa = d.ka || S.skuKa;
+  if (d.canales) { S.skuCan = d.canales; S._skuCanT = Date.now(); ls.setJ("skuCanales", S.skuCan); }
   const puedeEd = puede("validador");
   const abiertas = new Set(ls.getJ("rotAbiertas", []));
   const guardarAb = () => ls.setJ("rotAbiertas", [...abiertas]);
@@ -5324,7 +5349,7 @@ function tapadoEn(lote) {
 VISTAS.canalfecha = async (el, p, vigente) => {
   await Promise.all([cargarCat(), cargarInv().catch(() => null)]);
   if (!vigente()) return;
-  api("webSkuKa").then(k => { S.skuKa = k; if (vigente() && st.sku && st.v) pintar(); }).catch(() => {});
+  cargarCanales(true).then(() => { if (vigente() && st.sku && st.v) pintar(); });
   const st = S.canalF || (S.canalF = { sku: "", v: "" });
   el.innerHTML = cab("🧭 ¿Por qué canal sale?", "Escoge el producto y escribe la fecha de vencimiento. Frecs dice por qué canales puede salir y hasta cuándo (días mínimos de la hoja Sku), si ya es hora de moverlo a carpa (30 días o menos) y dónde está ese lote. En los módulos A, B, C, D1–D13 y D26–D42 avisa si el lote está tapado por una fecha más larga que entró después; en B10, B37 y C8, también si lo tapa otro producto.") +
     `<div class="card cf-f"><div class="cf-campos">${campoAuto("cfP", "Nombre o SKU (ej: aguila light 269)", st.sku ? `${st.sku} · ${(trjCat(st.sku) || {}).prod || ""}` : "")}
@@ -5344,16 +5369,19 @@ VISTAS.canalfecha = async (el, p, vigente) => {
     const box = $("#cfR", el);
     if (!st.sku) { box.innerHTML = vacio("Escoge el producto para empezar.", "🧭"); return; }
     if (!st.v) { box.innerHTML = vacio("Escribe la fecha de vencimiento (o toca una de las fechas del WMS).", "📅"); return; }
-    const c = trjCat(st.sku) || {}, hoy = trjHoy(), d = rotDias(hoy, st.v), mins = canalMins(st.sku), ka = saleKA(st.sku);
-    const can = canalesDe(st.v, mins, hoy, ka.si), ab = can.filter(k => k.abierto);
+    const c = trjCat(st.sku) || {}, hoy = trjHoy(), d = rotDias(hoy, st.v), mins = canalMins(st.sku), cfg = canalCfg(st.sku);
+    const can = canalesDe(st.v, mins, hoy, cfg), ab = can.filter(k => k.abierto), fz = can.filter(k => k.forzado);
     // Veredicto
     let cls = "ok", ic = "✅", t = "", sub = "";
     if (d < 0) { cls = "mal"; ic = "🛑"; t = `Vencido hace ${-d} ${-d === 1 ? "día" : "días"}`; sub = "No sale por ningún canal: separar, mantener bloqueado y reportarlo."; }
     else if (d <= ROT_CARPA) { cls = "mal"; ic = "⛺"; t = `Es hora de moverlo a carpa`; sub = `Le quedan ${d} ${d === 1 ? "día" : "días"} (con ${ROT_CARPA} o menos ya no sale por un canal normal). Gestionar una salida especial antes del ${rotDmy(st.v)}.`; }
+    else if (!ab.some(k => k.k !== "T2") && fz.length) { const f1 = fz.slice().sort((a, b) => b.faltaF - a.faltaF)[0]; cls = "mal"; ic = "⚠️"; t = `Solo sale forzado por ${fz.map(k => k.k).join(", ")}`;
+      sub = `Ya pasó los días preferidos. Forzado, ${f1.k} lo recibe hasta el ${rotDmy(f1.limF)} (${f1.faltaF} ${f1.faltaF === 1 ? "día" : "días"}): sacarlo ya.${ab.length ? ` Por T2 hasta el ${rotDmy(ab[0].lim)}.` : ""}`; }
     else if (!ab.length) { cls = "mal"; ic = "🔴"; t = "No sale por ningún canal"; sub = `Le quedan ${d} días y no cumple los días mínimos de ningún canal: gestionar una salida especial o carpa.`; }
     else if (ab.every(k => k.k === "T2")) { cls = "mal"; ic = "🔴"; t = "Solo puede salir por T2"; sub = `Hasta el ${rotDmy(ab[0].lim)} (${ab[0].falta} días). Por T2 no alcanza: pedir salida urgente o negociar.`; }
     else { const cierra = ab.slice().sort((a, b) => a.falta - b.falta)[0]; cls = ab.some(k => k.k === "T1") ? (cierra.falta <= 15 ? "warn" : "ok") : "warn"; ic = cls === "ok" ? "✅" : "🟠";
-      t = `Sale por ${ab.map(k => k.k).join(", ")}`; sub = `${ab.some(k => k.k === "T1") ? "Dale prioridad a T1" : "Ya no sale por T1: sácalo por KA"} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)}).`; }
+      t = `Sale por ${ab.map(k => k.k).join(", ")}${fz.length ? ` (forzado por ${fz.map(k => k.k).join(", ")})` : ""}`;
+      sub = `${ab.some(k => k.k === "T1") ? "Dale prioridad a T1" : can.find(k => k.k === "T1" && !k.noAplica) ? `Ya no sale por T1: sácalo por ${ab.filter(k => k.k !== "T2")[0] ? ab.filter(k => k.k !== "T2")[0].k : "KA"}` : `No sale por T1 (hoja Sku): sácalo por ${ab[0].k}`} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)}).`; }
     // Dónde está ese lote
     const lotes = (S.inv || []).filter(i => i.s === st.sku && i.fis && i.v === st.v).sort(cmpMod);
     const fila = i => {
@@ -5368,10 +5396,11 @@ VISTAS.canalfecha = async (el, p, vigente) => {
     const otros = lotesDe(st.sku).filter(x => x.v !== st.v);
     box.innerHTML = `<div class="cf-ver cf-${cls}"><div class="cf-ic">${ic}</div><div><div class="cf-t">${h(t)}</div><div class="cf-s">${h(sub)}</div>
         <div class="cf-p">${h(trjMay(c.prod || st.sku))} · SKU ${h(st.sku)} · vence ${h(rotDmy(st.v))} · ${d < 0 ? "vencido" : `${d} días`}</div></div></div>
-      <div class="card cf-card">${canalesBarras(st.v, mins, hoy, ka.si, "Canales (días mínimos de la hoja Sku)")}
-        <div class="small muted cf-ka">🏬 KA: ${ka.si ? "sí sale" : "no sale"} (${h(ka.como)}). Mínimos: ${ROT_CAN.map(k => `${k} ${mins[k] !== null ? mins[k] + " d" : "—"}`).join(" · ")}.</div></div>
+      <div class="card cf-card">${canalesBarras(st.v, mins, hoy, cfg, "Canales (días mínimos de la hoja Sku)")}
+        <div class="small muted cf-ka">🏬 Sale por: ${h(canalTxt(st.sku, mins))}.${puede("administrador") ? ` <a href="#" id="cfCan">Cambiar</a>` : ""}</div></div>
       <div class="card cf-card"><h3 class="cf-h">📍 Dónde está ese lote</h3>${lotes.length ? lotes.map(fila).join("") : `<div class="small muted">No hay producto con esa fecha en el WMS.${otros.length ? ` Fechas que sí hay: ${otros.map(x => rotDmy(x.v)).join(", ")}.` : ""}</div>`}</div>`;
   };
+  el.addEventListener("click", e => { if (e.target.id === "cfCan") { e.preventDefault(); modalCanales(st.sku, pintar); } });
   autoSku($("#cfP", el), c => { st.sku = c.sku; pintar(); }, { max: 20 });
   $("#cfV", el).addEventListener("change", e => { st.v = e.target.value || ""; pintar(); });
   $("#cfLotes", el).onclick = e => { const b = e.target.closest("[data-fv]"); if (!b) return; st.v = b.dataset.fv; const i = $("#cfV", el); i.value = st.v; const tx = i.parentNode.querySelector(".fecha-txt"); if (tx) tx.value = rotDmy(st.v); pintar(); };
@@ -6857,7 +6886,7 @@ const SKU_CAMPOS_UI = [
 ];
 const EMPAQUES_UI = ["Sixpacks", "Fourpacks", "Cajas", "Bandejas", "Barriles"];
 VISTAS.skus = async (el, p, vigente) => {
-  await cargarCat(true);
+  await Promise.all([cargarCat(true), cargarCanales(true)]);
   if (!vigente()) return;
   el.innerHTML = cab("🗃️ Productos (hoja Sku)", "Añadir, editar y borrar productos. Mínimo, T1, T2, KA y estibas por cara vacíos = regla general. Con el chulito ✓ se marca el producto como revisado cuando ya está actualizada toda su información (queda quién y cuándo).", `<button class="btn primary" data-a="nuevo">＋ Nuevo producto</button>`) +
     `<div class="lista-tools"><input type="search" id="skQ" placeholder="Filtrar por SKU o nombre…"><span class="count" id="skC"></span></div><div class="seg seg-sm sk-rev" id="skF"></div><div id="skR"></div>`;
@@ -6899,6 +6928,42 @@ VISTAS.skus = async (el, p, vigente) => {
   };
   pintar();
 };
+// «Canales de salida» (hoja Sku): por cuál canal sale y días mínimos forzados de cada uno
+function canalesForm(sku, c) {
+  const cf = canalCfg(sku), mins = { T1: c ? trjNum(c.t1) : null, T2: c ? trjNum(c.t2) : null, KA: c ? trjNum(c.ka) : null };
+  const ef = sku ? canalMins(sku) : mins;
+  return `<div class="msk-g msk-can"><div class="msk-t">Canales de salida</div>
+    <div class="can-g">${ROT_CAN.map(k => `<div class="can-r"><label class="can-ch"><input type="checkbox" data-can="${k}" ${cf[k] ? "checked" : ""}><b>${k}</b></label>
+      <span class="small muted can-min">mín. ${ef[k] !== null && ef[k] !== undefined ? `${ef[k]} d` : "—"}</span>
+      <label class="can-f"><span>Forzado</span><input type="text" inputmode="numeric" maxlength="3" data-canf="${k}" value="${cf.f[k] !== null ? cf.f[k] : ""}" placeholder="días"></label></div>`).join("")}</div>
+    <p class="small muted can-ay">Desmarca los canales por donde no sale. «Forzado» (opcional): los días mínimos con los que se acepta forzadamente (p. ej. KA 120 preferido, 90 forzado). Vacío = sin forzado.${cf.por ? ` Último cambio: ${h(cf.por)} · ${h(cf.en)}.` : ""}</p></div>`;
+}
+function canalesLeer(m) {
+  const fila = {}, cf0 = canalCfg(($("[data-k=sku]", m) || {}).value || "");
+  let error = "";
+  ROT_CAN.forEach(k => {
+    fila[k] = $(`[data-can="${k}"]`, m).checked;
+    const t = $(`[data-canf="${k}"]`, m).value.trim(), n = t === "" ? null : Number(t.replace(",", "."));
+    if (t !== "" && (!isFinite(n) || n < 0 || n > 720)) error = `Los días forzados de ${k} deben ser un número entre 0 y 720.`;
+    fila["f" + k] = n === null ? null : Math.round(n);
+  });
+  if (!ROT_CAN.some(k => fila[k])) error = "Escoge al menos un canal de salida.";
+  const cambio = ROT_CAN.some(k => fila[k] !== cf0[k] || fila["f" + k] !== cf0.f[k]);
+  return { fila, cambio, error, todos: ROT_CAN.every(k => fila[k] && fila["f" + k] === null) };
+}
+// Ventana corta para cambiar solo los canales (desde rotación o «¿Por qué canal sale?»)
+function modalCanales(sku, alGuardar) {
+  const c = trjCat(sku) || { sku };
+  const m = abrirModal(`<div class="m-sku"><h3>🏬 Canales · ${h(skuTxt(sku, c.prod || ""))}</h3><input type="hidden" data-k="sku" value="${h(sku)}">
+    ${canalesForm(sku, c)}<div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="cnOk">Guardar</button></div></div>`);
+  $("#cnOk", m).onclick = async () => {
+    const can = canalesLeer(m); if (can.error) { toast(can.error, "bad", 6000); return; }
+    if (!can.cambio) { cerrarModal(true); return; }
+    const btn = $("#cnOk", m); ocupado(btn, true);
+    try { S.skuCan = await api("webSkuCanalesGuardar", [Object.assign({ sku }, can.fila)]); S._skuCanT = Date.now(); ls.setJ("skuCanales", S.skuCan); ocupado(btn, false); cerrarModal(true); toast("Canales guardados", "ok"); if (alGuardar) alGuardar(); }
+    catch (e) { ocupado(btn, false); toast(e.message, "bad", 6000); }
+  };
+}
 // Grupos de la ventana de edición (más compacta: etiquetas y cuadros pequeños)
 const SKU_GRUPOS = [["Producto", ["sku", "prod", "pres", "ctx"]], ["Estiba", ["cub", "piso", "plancha", "cantEst", "emp", "fac", "estCara"]], ["Reglas", ["vida", "minimo", "t1", "t2", "ka"]]];
 function modalSku(c, alGuardar) {
@@ -6908,6 +6973,7 @@ function modalSku(c, alGuardar) {
     return `<label class="field ${k === "prod" || k === "ctx" ? "ancho" : ""}"><span>${h(t)}</span><input type="text" ${im ? `inputmode="${im}"` : ""} data-k="${k}" value="${h(c && c[k] !== null && c[k] !== undefined ? c[k] : "")}"></label>`; };
   const m = abrirModal(`<div class="m-sku"><h3>${c ? `✎ ${h(c.sku)}` : "Nuevo producto"}</h3>
     ${SKU_GRUPOS.map(([g, ks]) => `<div class="msk-g"><div class="msk-t">${g}</div><div class="msk-c">${ks.map(campo).join("")}</div></div>`).join("")}
+    ${canalesForm(c ? c.sku : "", c)}
     <label class="check sk-revc"><input type="checkbox" id="skRv" ${c && c.rev ? "checked" : ""}><span><b>✓ Revisado</b>: ya está actualizada toda la información de este producto${c && c.rev ? `<br><span class="sub">${h(c.rev)}</span>` : ""}</span></label>
     <p class="small muted" style="margin:6px 0 0">Empaque: con qué se cuenta «Cant x estiba» y cómo lo dice la voz (X6 = sixpacks, X4 = fourpacks, retornables = cajas, Pony = bandejas, barril = barriles). Vida útil: días que dura desde la producción hasta vencer (para la fecha de envasado). Mínimo, T1, T2, KA y estibas por cara vacíos = regla general.</p>
     <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="skOk">Guardar</button></div></div>`);
@@ -6915,7 +6981,13 @@ function modalSku(c, alGuardar) {
     const obj = {}; $$("[data-k]", m).forEach(i => obj[i.dataset.k] = i.value.trim());
     obj.rev = $("#skRv", m).checked;
     const btn = $("#skOk", m); ocupado(btn, true);
-    try { S.cat = await api("webSkuGuardar", c ? c.sku : "", obj); ls.setJ("cat", S.cat); ocupado(btn, false); cerrarModal(true); toast("Producto guardado", "ok"); alGuardar(); }
+    const can = canalesLeer(m), sku = obj.sku || (c && c.sku);
+    if (can.error) { toast(can.error, "bad", 6000); return; }
+    try {
+      S.cat = await api("webSkuGuardar", c ? c.sku : "", obj); ls.setJ("cat", S.cat);
+      if (can.cambio || (!c && !can.todos)) { S.skuCan = await api("webSkuCanalesGuardar", [Object.assign({ sku }, can.fila)]); S._skuCanT = Date.now(); ls.setJ("skuCanales", S.skuCan); }
+      ocupado(btn, false); cerrarModal(true); toast("Producto guardado", "ok"); alGuardar();
+    }
     catch (e) { ocupado(btn, false); toast(e.message, "bad", 6000); }
   };
 }

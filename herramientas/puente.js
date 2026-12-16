@@ -140,7 +140,7 @@
   // Fase 4b: turnos, validación y entrega. Se comparan todas sus hojas como tablas lógicas.
   const ESCRITURA_TURNO = new Set(["webTurnoAbrir", "webTurnoCerrar", "webTurnoNota", "webTurnoEliminar", "webTurnoRestaurar",
     "webValAgregar", "webValInicial", "webValQuitar", "webValRegistrar", "webValEditar", "webValAnular", "webValDestino",
-    "webEntPrecargar", "webEntGuardar", "webValFinal", "webEntTraerValidados", "webEntQuitar", "webEntQuitarSeccion", "webEntNota", "webEntNotaEditar", "webEntNotaQuitar",
+    "webEntPrecargar", "webEntDeshacerConc", "webEntGuardar", "webValFinal", "webEntTraerValidados", "webEntQuitar", "webEntQuitarSeccion", "webEntNota", "webEntNotaEditar", "webEntNotaQuitar",
     "webConcAbrir", "webConcAgregar", "webConcCopiar", "webConcGuardar", "webConcQuitar", "webConcCerrar", "webConcNota", "webConcEliminar", "webConcRestaurar",
     "webPreAgregar", "webPreQuitar", "webPreLimpiar"]);
   const txt = v => (v === null || v === undefined) ? "" : String(v).trim();
@@ -607,7 +607,9 @@
         webRotacion: a => ["rotacion_listar", {}],
         webRotacionAgregar: a => ["rotacion_agregar", { p_sku: String(a[1] || "") }],
         webRotacionQuitar: a => ["rotacion_quitar", { p_sku: String(a[1] || "") }],
-        webRotacionGuardar: a => ["rotacion_guardar", { p_sku: String(a[1] || ""), p_datos: a[2] || {} }]
+        webRotacionGuardar: a => ["rotacion_guardar", { p_sku: String(a[1] || ""), p_datos: a[2] || {} }],
+        webSkuKa: a => ["sku_ka_datos", {}],
+        webSkuKaPoner: a => ["sku_ka_poner", { p_sku: String(a[1] || ""), p_sale: a[2] === true ? true : a[2] === false ? false : null }]
       };
       if (VERF[fn]) { const [f, p] = VERF[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }
       if (ENTR[fn]) { const [f, p] = ENTR[fn](args); return ok(await rpc(f, Object.assign({ p_token: args[0] }, p))); }

@@ -4091,10 +4091,12 @@ function cantTexto_(arr) {
 
 // La conciliación de quien hace la entrega: del mismo turno o del mismo día (a veces se concilia en el turno 2).
 // Primero la del mismo número de turno; si no, la más reciente.
+// La conciliación de este turno o de hoy, la haya hecho quien la haya hecho: primero la del mismo número de turno,
+// luego la propia y luego la más reciente
 function entConcPropia_(turno, usuario) {
-  const f = String(turno.fecha).substring(0, 10), mismoN = c => Number(c.numero) === Number(turno.numero) ? 1 : 0;
-  return listarConc_().filter(c => c.estado !== "ELIMINADA" && mismoUsuario_(c.abiertoPor, usuario) && (c.turnoId === turno.id || c.fecha === f))
-    .sort((a, b) => mismoN(b) - mismoN(a) || (a.inicio < b.inicio ? 1 : -1))[0] || null;
+  const f = String(turno.fecha).substring(0, 10), mismoN = c => Number(c.numero) === Number(turno.numero) ? 1 : 0, mia = c => mismoUsuario_(c.abiertoPor, usuario) ? 1 : 0;
+  return listarConc_().filter(c => c.estado !== "ELIMINADA" && (c.turnoId === turno.id || c.fecha === f))
+    .sort((a, b) => mismoN(b) - mismoN(a) || mia(b) - mia(a) || (a.inicio < b.inicio ? 1 : -1))[0] || null;
 }
 // Lo que se traería de esa conciliación (lo contado en Bodega, KA y PK que aún no está en la entrega)
 // (lo que está en la entrega sin contar, «–», también se llena: p. ej. lo que vino de la validación)
@@ -4115,19 +4117,44 @@ function entPrecargarConcCore_(secciones, usuario) {
   return conLock_(() => {
     const turno = turnoAbiertoObligatorio_();
     const c = entConcPropia_(turno, usuario);
-    if (!c) throw new Error(`No hay una conciliación tuya de este turno o de esta fecha para traer.`);
+    if (!c) throw new Error(`No hay una conciliación de este turno o de esta fecha para traer.`);
     const origen = `Conciliación T${c.numero} (${nombreCorto_(c.abiertoPor)})`;
     let agregados = { BODEGA: 0, TPC: 0, KA: 0, PK: 0 };
-    const nuevas = [];
-    entConcPorTraer_(c, entLeerTurno_(turno.id).secciones, secciones).forEach(x => {
+    const nuevas = [], act = entLeerTurno_(turno.id).secciones;
+    // Para poder deshacer: lo que se agregó nuevo y lo que estaba sin contar (con lo que tenía antes)
+    const deshacer = { turnoId: turno.id, origen: origen, conc: `T${c.numero} · ${nombreCorto_(c.abiertoPor)}`, items: [] };
+    entConcPorTraer_(c, act, secciones).forEach(x => {
       agregados[x.s]++;
+      const antes = x.fila ? (act[x.s] || []).find(y => y.fila === x.fila) : null;
+      deshacer.items.push(x.fila ? { s: x.s, sku: x.sku, nueva: false, antesCant: JSON.stringify((antes && antes.cant) || []), antesOrigen: (antes && antes.origen) || "" } : { s: x.s, sku: x.sku, nueva: true });
       // Bodega llega en estibas (la conciliación guarda cajas): estibas completas y, si sobran, las cajas sueltas
       const cant = JSON.stringify(x.s === "BODEGA" ? entBodegaCant_(x.n, x.sku) : [{ n: x.n, un: "Cajas", m: "" }]);
       if (x.fila) tEscribir_(ENT_T.items, x.fila, 5, [cant, ahora_(), usuario, origen]);   // estaba sin contar
       else nuevas.push([turno.id, x.s, x.sku, x.producto, cant, ahora_(), usuario, origen]);
     });
     tAgregar_(ENT_T.items, nuevas);
+    agregados.deshacer = deshacer;
+    agregados.de = deshacer.conc;
     return agregados;
+  });
+}
+// Deshacer lo traído de la conciliación: quita lo que se agregó nuevo y devuelve lo que estaba sin contar a como estaba.
+// Solo toca lo que sigue igual a como quedó al traerlo (si alguien ya lo cambió a mano, se respeta).
+function entDeshacerConcCore_(d, usuario) {
+  return conLock_(() => {
+    const turno = turnoAbiertoObligatorio_();
+    if (!d || d.turnoId !== turno.id) throw new Error("Eso se trajo en otro turno: ya no se puede deshacer.");
+    const act = entLeerTurno_(turno.id).secciones, quitar = new Set();
+    let n = 0;
+    (d.items || []).forEach(x => {
+      const it = (act[x.s] || []).find(y => y.sku === x.sku);
+      if (!it || it.origen !== d.origen) return;
+      if (x.nueva) quitar.add(x.s + "|" + x.sku);
+      else { tEscribir_(ENT_T.items, it.fila, 5, [x.antesCant || "[]", ahora_(), usuario, x.antesOrigen || ""]); n++; }
+    });
+    if (quitar.size) n += tReescribir_(ENT_T.items, r => !(txt_(r[0]) === turno.id && quitar.has(txt_(r[1]).toUpperCase() + "|" + txt_(r[2]))));
+    if (n) marcarTurnoEditado_(turno, usuario || "");
+    return n;
   });
 }
 
@@ -4238,7 +4265,7 @@ function entEstadoCore_(turnoId, usuario) {
     try {
       const c = entConcPropia_(te.turno, usuario);
       const n = c ? entConcPorTraer_(c, d.secciones).length : 0;
-      if (n) concPropia = { id: c.id, numero: c.numero, estado: c.estado, porTraer: n };
+      if (n) concPropia = { id: c.id, numero: c.numero, estado: c.estado, porTraer: n, por: nombreCorto_(c.abiertoPor), mia: mismoUsuario_(c.abiertoPor, usuario) };
     } catch (e) { console.error("concPropia: " + e.message); }
   }
   return { turnoInfo: te, turno: te.turno, secciones: d.secciones, notas: d.notas, concPropia: concPropia, validados: entValidados_(te.turno.id, d.secciones) };
@@ -4453,6 +4480,9 @@ function construirPDFEntrega(turnoId) {
   prepararTurnos_();
   const t = turnoId ? turnoPorId_(turnoId) : turnoAbierto_(true);
   if (!t) throw new Error(turnoId ? "Turno no encontrado." : "No hay turno abierto.");
+  // Las conciliaciones del mismo turno van solas al final de la entrega (en su hoja)
+  const concs = listarConc_().filter(c => concDelTurno_(c, t)).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
+  if (concs.length) return construirPDFEntregaFinal(`${t.id}|${concs.map(c => c.id).join(",")}|E`, { titulo: "ENTREGA DE TURNO", archivo: `Entrega_${t.id}.pdf`, caption: `📋 *Entrega de turno* · ${turnoTexto_(t)}`, sinFirmasFinal: true });
   const d = entLeerTurno_(t.id);
   const cuerpo = cuerpoPDFEntrega_(t, d);
   // Todo en una hoja; si no cabe, lo que sobra (y las notas) sigue en la siguiente sin partir filas ni notas
@@ -5659,11 +5689,10 @@ function sbProbarConexion() {
 // id del PDF = "<turnoId>|<concId,concId>|<partes>"  (partes: E = entrega, R = reconteo de validados, V = validación (resumen), W = validación con zonas y destinos, C = consumo / pony gasto)
 // =========================================================
 
-// La conciliación va en la entrega final solo si es del mismo turno (mismo número y fecha, o ligada a él) y de la misma persona
+// La conciliación va con la entrega si es del mismo turno (mismo número y fecha, o ligada a él), la haya hecho quien la haya hecho
 function concDelTurno_(c, t) {
   if (!c || !t || c.estado === "ELIMINADA") return false;
-  const mismo = c.turnoId === t.id || (c.fecha === String(t.fecha).substring(0, 10) && Number(c.numero) === Number(t.numero));
-  return mismo && mismoUsuario_(c.abiertoPor, t.abiertoPor);
+  return c.turnoId === t.id || (c.fecha === String(t.fecha).substring(0, 10) && Number(c.numero) === Number(t.numero));
 }
 const mismoUsuario_ = (a, b) => { const n = x => normalizarTexto(String(x || "").replace(/\s*\(.*\)\s*$/, "").replace(/^@/, "")).trim().toLowerCase(); return !!n(a) && n(a) === n(b); };
 
@@ -5689,14 +5718,15 @@ function finalOpciones_(turnoId, u) {
   return r;
 }
 
-function construirPDFEntregaFinal(id) {
+function construirPDFEntregaFinal(id, opts) {
+  opts = opts || {};
   prepararTurnos_();
   const p = String(id || "").split("|");
   const t = turnoPorId_(p[0]);
   if (!t) throw new Error("Escoge el turno de la entrega final.");
   const partes = (p[2] === undefined ? "EV" : p[2]).toUpperCase();
   const concs = (p[1] || "").split(",").filter(x => x).map(cid => listarConc_().find(c => c.id === cid)).filter(c => c);
-  if (concs.some(c => !concDelTurno_(c, t))) throw new Error("La entrega final solo puede llevar conciliaciones del mismo turno y de la misma persona.");
+  if (concs.some(c => !concDelTurno_(c, t))) throw new Error("La entrega solo puede llevar conciliaciones del mismo turno.");
   if (!/[ERVWC]/.test(partes) && !concs.length) throw new Error("Escoge al menos una parte para el PDF.");
 
   const bloques = [];   // [{ html, filas }] cada uno es una parte; se decide dónde va el salto de hoja
@@ -5724,12 +5754,12 @@ function construirPDFEntregaFinal(id) {
     usadas += b.filas || 0;
     html += `<div class="parte${salto ? " salto" : ""}">${b.html}</div>`;
   });
-  html += `<table class="firmas"><tr><td><div class="linea">Entrega</div></td><td><div class="linea">Recibe</div></td></tr></table>`;
+  if (!opts.sinFirmasFinal) html += `<table class="firmas"><tr><td><div class="linea">Entrega</div></td><td><div class="linea">Recibe</div></td></tr></table>`;
   const css = CSS_PDF_ENTREGA + CSS_PDF_RECONTEO + CSS_PDF_CONC + CSS_PDF_VAL + CSS_PDF_CONSUMO_SOLO +
     `.parte.salto{page-break-before:always;break-before:page}.parte+.parte:not(.salto){margin-top:14px}
      .parte-t{font-size:12.5px;font-weight:bold;color:#fff;background:#003399;padding:4px 8px;border-radius:3px;margin:0 0 8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
-  const doc = pdfDoc_("ENTREGA FINAL", html, { css: css });
-  return { blob: htmlAPdf_(doc, `Entrega_final_${t.id}.pdf`), caption: `📦 *Entrega final* · ${turnoTexto_(t)}` };
+  const doc = pdfDoc_(opts.titulo || "ENTREGA FINAL", html, { css: css });
+  return { blob: htmlAPdf_(doc, opts.archivo || `Entrega_final_${t.id}.pdf`), caption: opts.caption || `📦 *Entrega final* · ${turnoTexto_(t)}` };
 }
 
 ;
@@ -6122,6 +6152,7 @@ function webValDestino(tk, accion, destino, turnoId) { return webTurnoAuth_(tk, 
 // ENTREGA DE TURNO
 // ---------------------------------------------------------
 function webEnt(tk, turnoId) { return webAuth_(tk, L_, u => entEstadoCore_(turnoId || "", u && u.nombre)); }
+function webEntDeshacerConc(tk, d) { return webTurnoAuth_(tk, V_, u => ({ deshechos: entDeshacerConcCore_(d, u.nombre), estado: entEstadoCore_("", u.nombre) })); }
 function webEntPrecargar(tk, secciones, opts) { return webTurnoAuth_(tk, V_, u => ({ resultado: entPrecargarCore_(secciones, u.nombre, opts), estado: entEstadoCore_("", u.nombre) })); }
 // Trae a la entrega (sin valor) los productos de la validación que aún no están
 function webEntTraerValidados(tk) { return webTurnoAuth_(tk, V_, u => ({ resultado: entTraerValidadosCore_(u.nombre), estado: entEstadoCore_("", u.nombre) })); }
@@ -6780,7 +6811,7 @@ function construirInformePrioridades(id) {
 }
 
 ;
-const __EXPORTAR = {webAcomodar, webAvanzados, webBarriles, webCambiarPin, webCanales, webCanalesGuardar, webCapacidad, webCapacidadEliminar, webCapacidadGuardar, webCarpa, webCatalogo, webConc, webConcAbrir, webConcAgregar, webConcCerrar, webConcCopiar, webConcEliminar, webConcGuardar, webConcNota, webConcQuitar, webConcRestaurar, webConsolidar, webConsumo, webConsumoAgregar, webConsumoElegir, webConsumoEliminar, webConsumoNombre, webConsumoOrden, webEnt, webEntGuardar, webEntNota, webEntNotaEditar, webEntNotaQuitar, webEntPrecargar, webEntQuitar, webEntQuitarSeccion, webEntTraerValidados, webEnvasado, webEnvasadoProducto, webFinal, webHistorial, webHuecos, webInfiltrados, webInit, webInventario, webLimbo, webLimboAgregar, webLimboEditar, webLimboEliminar, webLogin, webLogout, webMantArchivar, webMantPrevia, webMarcaPoner, webMarcaQuitar, webMarcas, webMezclados, webOrganizar, webPDF, webPDFTelegram, webPocos, webPocosVigilarGuardar, webPreAgregar, webPreLimpiar, webPreQuitar, webPref, webPublico, webReporteCerrar, webReporteCrear, webReportes, webResumen, webRotCrear, webRotEliminar, webRotItem, webRotListar, webRotMarcar, webRotQuitar, webRotVer, webSetup, webSincronizar, webSkuEliminar, webSkuGuardar, webSkuRevisado, webTurno, webTurnoAbrir, webTurnoCerrar, webTurnoEliminar, webTurnoNota, webTurnoRestaurar, webUsuarioEliminar, webUsuarioGuardar, webUsuarios, webVacios, webVal, webValAgregar, webValAnular, webValConc, webValDestino, webValEditar, webValFinal, webValInicial, webValQuitar, webValRegistrar, webValSugerencias, webVerificarPin, webVistasRolGuardar};
+const __EXPORTAR = {webAcomodar, webAvanzados, webBarriles, webCambiarPin, webCanales, webCanalesGuardar, webCapacidad, webCapacidadEliminar, webCapacidadGuardar, webCarpa, webCatalogo, webConc, webConcAbrir, webConcAgregar, webConcCerrar, webConcCopiar, webConcEliminar, webConcGuardar, webConcNota, webConcQuitar, webConcRestaurar, webConsolidar, webConsumo, webConsumoAgregar, webConsumoElegir, webConsumoEliminar, webConsumoNombre, webConsumoOrden, webEnt, webEntGuardar, webEntNota, webEntNotaEditar, webEntNotaQuitar, webEntPrecargar, webEntDeshacerConc, webEntQuitar, webEntQuitarSeccion, webEntTraerValidados, webEnvasado, webEnvasadoProducto, webFinal, webHistorial, webHuecos, webInfiltrados, webInit, webInventario, webLimbo, webLimboAgregar, webLimboEditar, webLimboEliminar, webLogin, webLogout, webMantArchivar, webMantPrevia, webMarcaPoner, webMarcaQuitar, webMarcas, webMezclados, webOrganizar, webPDF, webPDFTelegram, webPocos, webPocosVigilarGuardar, webPreAgregar, webPreLimpiar, webPreQuitar, webPref, webPublico, webReporteCerrar, webReporteCrear, webReportes, webResumen, webRotCrear, webRotEliminar, webRotItem, webRotListar, webRotMarcar, webRotQuitar, webRotVer, webSetup, webSincronizar, webSkuEliminar, webSkuGuardar, webSkuRevisado, webTurno, webTurnoAbrir, webTurnoCerrar, webTurnoEliminar, webTurnoNota, webTurnoRestaurar, webUsuarioEliminar, webUsuarioGuardar, webUsuarios, webVacios, webVal, webValAgregar, webValAnular, webValConc, webValDestino, webValEditar, webValFinal, webValInicial, webValQuitar, webValRegistrar, webValSugerencias, webVerificarPin, webVistasRolGuardar};
 // ---------------------------------------------------------------------
 // Conexión del motor con la página
 // ---------------------------------------------------------------------

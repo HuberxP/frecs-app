@@ -18,8 +18,6 @@ const NAV = [
     { id: "conciliacion", ic: "⚖️", t: "Conciliación" },
     { id: "validacion", ic: "📝", t: "Validaciones" },
     { id: "entrega", ic: "📋", t: "Entrega de turno" },
-    { id: "final", ic: "📦", t: "Entrega final" },
-    { id: "consumo", ic: "🥤", t: "Consumo" },
     { id: "actualizacion", ic: "🕒", t: "Actualización de bodega" },
     { id: "preconciliacion", ic: "📌", t: "Pre-conciliación" } ] },
   { g: "Historial", cls: "turnos", items: [
@@ -34,18 +32,17 @@ const NAV = [
     { id: "rotular", ic: "🗂️", t: "Marcación bodegas", rol: "validador" },
     { id: "verifcodigo", ic: "🔎", t: "Consultar verificador", web: true, perm: "verCod" } ] },
   { g: "Operación", items: [
+    { id: "canalfecha", ic: "🧭", t: "¿Por qué canal sale?", web: true },
     { id: "actualizar", ic: "✍️", t: "Actualizar módulos", rol: "validador" },
     { id: "stock", ic: "📡", t: "Stock por SKU" },
     { id: "pocosvig", ic: "🔔", t: "Alerta de pocos (vigilados)" },
     { id: "producto", ic: "🔍", t: "Información de producto" },
     { id: "enconsumo", ic: "🚚", t: "Módulos en consumo" },
-    { id: "grupo", ic: "📦", t: "Búsqueda grupal" },
     { id: "modulo", ic: "📍", t: "Por módulo" },
     { id: "pk", ic: "🛒", t: "Picking / Preventa" },
     { id: "ka", ic: "🏬", t: "KA (grandes superficies)" },
     { id: "carpa", ic: "⛺", t: "Carpa (M1–M15)" },
     { id: "barriles", ic: "🛢️", t: "Barriles" },
-    { id: "retornables", ic: "🍾", t: "Retornables" },
     { id: "fecha", ic: "📅", t: "Fecha exacta" } ] },
   { g: "Calidad y auditoría", items: [
     { id: "vencidos", ic: "🛑", t: "Vencidos" },
@@ -54,22 +51,13 @@ const NAV = [
     { id: "candados", ic: "🔒", t: "Candados" },
     { id: "prioridades", ic: "🚨", t: "Prioridades" },
     { id: "tpc", ic: "🏷️", t: "Tapacódigos" },
-    { id: "reempaque", ic: "📦", t: "Reempaques" },
     { id: "malubicados", ic: "⚠️", t: "Mal ubicados" },
-    { id: "merma", ic: "📉", t: "Merma" },
-    { id: "mezclados", ic: "🔀", t: "Módulos con 2+ SKUs" },
     { id: "infiltrados", ic: "👻", t: "Infiltrados" } ] },
   { g: "Gestión", items: [
     { id: "rotacion", ic: "🐢", t: "Seguimiento de rotación", web: true, rol: "validador" },
-    { id: "resumen", ic: "📊", t: "Resumen gerencial" },
     { id: "pocos", ic: "🧯", t: "Pocos (bajo el mínimo)" },
     { id: "limbo", ic: "🌫️", t: "Limbo (sin SKU)" } ] },
   { g: "Slotting", items: [
-    { id: "organizar", ic: "🧩", t: "Organizar bodega" },
-    { id: "huecos", ic: "🕳️", t: "Huecos" },
-    { id: "vacios", ic: "⬜", t: "Módulos vacíos" },
-    { id: "consolidar", ic: "🧹", t: "Consolidar sueltas" },
-    { id: "acomodar", ic: "🎯", t: "Acomodar ingreso" },
     { id: "envasado", ic: "🧮", t: "Fecha de envasado" } ] },
   { g: "Reportes", items: [
     { id: "reportes", ic: "📄", t: "PDFs" } ] },
@@ -79,7 +67,6 @@ const NAV = [
     { id: "skus", ic: "🗃️", t: "Productos (hoja Sku)" },
     { id: "canales", ic: "🚦", t: "Canales (días mínimos)" },
     { id: "capacidad", ic: "🧱", t: "Capacidad de bodega" },
-    { id: "consumolista", ic: "🥤", t: "Lista de consumo" },
     { id: "tpclista", ic: "🏷️", t: "Tapacódigos (lista)" },
     { id: "vistasrol", ic: "🔐", t: "Secciones por rol" } ] }
 ];
@@ -136,9 +123,12 @@ function rolAlcanza(id, rol) { const [g, i] = itemNav(id); if (!i) return true; 
 // El OPM además ve los reempaques, los tapacódigos y las prioridades de consumo
 const OPM_VISTAS = new Set(["prioridades", "tpc", "reempaque"]);
 const vistaDefecto = (id, rol) => ROLES_VERIF.has(rol) ? (VERIF_VISTAS.has(id) || (rol === "opm" && OPM_VISTAS.has(id))) : rolAlcanza(id, rol);
+const VISTAS_QUITADAS = new Set(["final", "consumo", "consumolista", "grupo", "retornables", "reempaque", "merma", "mezclados", "resumen", "organizar", "huecos", "vacios", "consolidar", "acomodar"]);
 function vistaPermitida(id, rol, cfg) {
   rol = rol || (S.usuario && S.usuario.rol); if (!rol) return false;
   // Las secciones que viven solo en Supabase (p. ej. Tareas) no salen en la versión de Apps Script
+  // Secciones que se quitaron del menú (entrega final, consumo, merma…): ya no se abren aunque quede un enlace viejo
+  if (VISTAS_QUITADAS.has(id)) return false;
   { const [, it] = itemNav(id); if (it && it.web && !window.FRECS_WEB) return false;
     // Secciones por permiso de la persona (no por rol): p. ej. consultar códigos de verificador
     if (it && it.perm) return !!S[it.perm]; }
@@ -885,7 +875,7 @@ try { if (HIST_GS) HIST_GS.setChangeHandler(alAtrasCelular); else window.addEven
 
 let renderId = 0;
 function ir(vista, params, esAtras) {
-  if (!VISTAS[vista]) vista = "inicio";
+  if (!VISTAS[vista] || VISTAS_QUITADAS.has(vista)) vista = "inicio";
   if (TITULOS[vista] && !vistaPermitida(vista)) vista = primeraVista();
   if (!esAtras && S.vista && (S.vista !== vista || !mismo(S.params, params || {}))) { S.pila.push({ vista: S.vista, params: S.params }); if (S.pila.length > 30) S.pila.shift(); }
   if (vista === "inicio" && !esAtras) S.pila = [];
@@ -1515,11 +1505,9 @@ VISTAS.inicio = async (el, p, vigente) => {
       ${k(r.cRiesgo, "En riesgo (< 45 días)", "fechas|45", r.cRiesgo ? "warn" : "ok")}
       ${k(r.cBloq, "Ubicaciones bloqueadas", "bloqueados", r.cBloq ? "warn" : "ok")}
       ${k(r.cPocos, "SKUs bajo su mínimo", "pocos", r.cPocos ? "warn" : "ok")}
-      ${k(r.cMezcla, "Módulos con 2+ SKUs", "mezclados", r.cMezcla ? "warn" : "ok")}
       ${k(r.cPrio, "Con prioridad FEFO", "prioridades")}
       ${k(r.cTpc, "Tapacódigos", "tpc")}
-      ${k(r.mLimbo, "Registros en limbo", "limbo", r.mLimbo ? "warn" : "ok")}
-      ${k(r.mConsumo, "SKUs de consumo", "consumo")}</div>`;
+      ${k(r.mLimbo, "Registros en limbo", "limbo", r.mLimbo ? "warn" : "ok")}</div>`;
     $("#kp", el).onclick = e => { const b = e.target.closest("[data-go]"); if (!b) return; const [v, d] = b.dataset.go.split("|"); ir(v, d ? { dias: +d } : {}); };
   }).catch(e => { if (vigente()) $("#kp", el).innerHTML = errBox(e.red ? "Sin conexión." : e); });
   cargarVal().then(v => {
@@ -2211,16 +2199,12 @@ VISTAS.reportes = async el => {
   const pdfs = [
     ["INFORME", "📊 Informe de prioridad de consumo", "Todos los productos, del que vence primero al último, con su color y hacia dónde moverlo según el vencimiento"],
     ["INFORME", "🚨 Prioridad de consumo · solo en riesgo", "Solo lo vencido y lo que vence en 45 días o menos (rojo, amarillo y gris)", "riesgo"],
-    ["RESUMEN", "📋 Resumen gerencial (5 páginas)", "Riesgo, mal ubicados, bloqueados, etiquetas, limbo y vencidos"],
     ["POCOS", "🧯 Formato de pocos", "Hoja de auditoría física de los SKUs bajo su mínimo"],
-    ["CONSUMO", "🥤 Consumo · completo", "Todos los módulos de cada SKU con el de consumo resaltado"],
-    ["CONSUMO_SOLO", "🎯 Consumo · solo módulos a consumir", "Una fila por SKU, para quien saca el producto"],
-    ["RETORNABLE", "🍾 Retornables (top FEFO)", "Letra grande para bodega"],
     ["CARPA", "⛺ Mapa de carpa", "M1 a M15 con lo que hay en cada módulo"],
     ["BARRILES", "🛢️ Barriles (FEFO)", "Módulo BARRILES en orden de vencimiento"],
     ["TPC", "🏷️ Tapacódigos", "Por producto: módulos, cantidades y vencimiento"],
     ["VALIDACION", "📝 Validación del turno abierto", "Saldo por producto, horas de conteo y de validación"],
-    ["ENTREGA", "📋 Entrega del turno abierto", "Bodega, TPC, PK y KA en dos columnas, y notas"],
+    ["ENTREGA", "📋 Entrega del turno abierto", "Bodega, TPC, PK y KA en dos columnas, y notas; al final, las conciliaciones del mismo turno"],
     ["CONCILIACION", "⚖️ Conciliación (abierta o la última)", "Conteos por área contra facturación"]
   ];
   if (S.instructivo) pdfs.push(["INSTRUCTIVO", "📘 Instructivo", "Manual de uso del bot"]);
@@ -2972,11 +2956,15 @@ function pintarEnt(el) {
   S.entAMano = aMano;
   // 📸 Foto de TPC (con la fecha) para mandarla al grupo de tapacódigos: solo en la versión web
   const btnFotoTpc = window.FRECS_WEB ? `<button class="btn sm" data-a="fototpc" title="Foto de TPC con la fecha, para el grupo de tapacódigos"><span class="ic">📸</span><span class="txt">Foto TPC</span></button>` : "";
-  const botonesTurno = (esc && !hist ? `<button class="btn sm" data-a="precargar" title="Precargar (pocos o tu conciliación)"><span class="ic">⤓</span><span class="txt">Precargar</span></button>` : "") + btnFotoTpc + botonesPDF("ENTREGA", "PDF", en.turno.id);
+  const botonesTurno = (esc && !hist ? `<button class="btn sm" data-a="precargar" title="Precargar (pocos o la conciliación del turno)"><span class="ic">⤓</span><span class="txt">Precargar</span></button>` : "") + btnFotoTpc + botonesPDF("ENTREGA", "PDF", en.turno.id);
   const abN = abierto("entn", "notas");
   const cp = !hist && esc && en.concPropia && ls.get("entConcNo", "") !== en.turno.id + "|" + en.concPropia.id ? en.concPropia : null;
+  // Lo último que se trajo de una conciliación (se puede deshacer mientras sea el mismo turno)
+  const dz0 = ls.getJ("entDeshacer", null), dz = !hist && esc && dz0 && dz0.turnoId === en.turno.id && dz0.items && dz0.items.length ? dz0 : null;
   html += `
-    ${cp ? `<section class="card ent-cp"><div><b>⚖️ Tienes tu conciliación del turno ${h(cp.numero)}</b><div class="sub">${cp.porTraer} conteo(s) de Bodega, KA y PK que aún no están en la entrega. Se traen con sus valores (en cajas) para revisarlos y editarlos.</div></div>
+    ${dz ? `<section class="card ent-dz"><div><b>↩️ Se trajo la conciliación ${h(dz.conc)}</b><div class="sub">${dz.items.length} conteo(s) de Bodega, KA y PK. Si te equivocaste, deshazlo: se quita lo que se agregó y lo que estaba sin contar vuelve a como estaba (lo que ya cambiaste a mano se respeta).</div></div>
+      <div class="row"><button class="btn sm" data-a="dzok">Listo</button><button class="btn sm warn" data-a="dzdes">Deshacer</button></div></section>` : ""}
+    ${cp ? `<section class="card ent-cp"><div><b>⚖️ Hay conciliación del turno ${h(cp.numero)}${cp.por && !cp.mia ? ` (la hizo ${h(cp.por)})` : ""}</b><div class="sub">${cp.porTraer} conteo(s) de Bodega, KA y PK que aún no están en la entrega. Se traen con sus valores (en cajas) para revisarlos y editarlos.</div></div>
       <div class="row"><button class="btn sm" data-a="cpno">No, gracias</button><button class="btn sm primary" data-a="cptraer">Traer</button></div></section>` : ""}
     ${hist ? "" : `<div class="seg seg-sm ent-zona" id="entZ"><span class="ez-l">📍 Estoy en</span>${[["", "Todo"], ["BODEGA", "Bodega"], ["KA", "KA"], ["PK", "PK"]].map(([k, t]) => `<button type="button" data-ez="${k}" class="${zona === k ? "on" : ""}">${t}</button>`).join("")}</div>`}
     ${zona ? sec(zona) : `<div class="grid2"><div class="col-sec">${sec("BODEGA")}${sec("TPC")}</div><div class="col-sec">${sec("KA")}${sec("PK")}</div></div>`}
@@ -3049,7 +3037,16 @@ async function onEntClick(e) {
   if (a === "cpno") { ls.set("entConcNo", en.turno.id + "|" + en.concPropia.id); pintarEnt(); return; }
   if (a === "cptraer") {
     ocupado(b, true, "Trayendo…");
-    try { const r = await api("webEntPrecargar", ["BODEGA", "KA", "PK"], { fuente: "conc" }); S.ent = r.estado; ls.setJ("ent", S.ent); toast(`Traído de tu conciliación: Bodega ${r.resultado.BODEGA} · KA ${r.resultado.KA} · PK ${r.resultado.PK}`, "ok", 6000); }
+    try { const r = await api("webEntPrecargar", ["BODEGA", "KA", "PK"], { fuente: "conc" }); S.ent = r.estado; ls.setJ("ent", S.ent); if (r.resultado.deshacer) ls.setJ("entDeshacer", r.resultado.deshacer); toast(`Traído de la conciliación ${r.resultado.de || ""}: Bodega ${r.resultado.BODEGA} · KA ${r.resultado.KA} · PK ${r.resultado.PK}`, "ok", 6000); }
+    catch (er) { toast(er.message, "bad", 7000); }
+    pintarEnt(); return;
+  }
+  if (a === "dzok") { ls.del("entDeshacer"); pintarEnt(); return; }
+  if (a === "dzdes") {
+    const dz = ls.getJ("entDeshacer", null); if (!dz) return pintarEnt();
+    if (!(await confirmar("Deshacer lo traído", `¿Deshacer lo que se trajo de la conciliación <b>${h(dz.conc)}</b>? Se quitan los productos que se agregaron y lo que estaba sin contar vuelve a quedar sin contar.`, "Deshacer", true))) return;
+    ocupado(b, true, "Deshaciendo…");
+    try { const r = await api("webEntDeshacerConc", dz); S.ent = r.estado; ls.setJ("ent", S.ent); ls.del("entDeshacer"); ls.del("entConcNo"); toast(r.deshechos ? `Deshecho: ${r.deshechos} conteo(s)` : "No había nada para deshacer (ya lo habían cambiado).", "ok", 5000); }
     catch (er) { toast(er.message, "bad", 7000); }
     pintarEnt(); return;
   }
@@ -3076,14 +3073,14 @@ async function onEntClick(e) {
   if (a === "precargar") {
     let fuente = S.entAMano ? "conc" : "pocos";
     const c = abrirModal(`<h3>Precargar la entrega</h3>
-      <div class="seg seg-sm" id="prF"><button data-f="conc" class="${fuente === "conc" ? "on" : ""}">⚖️ Mi conciliación</button><button data-f="pocos" class="${fuente === "pocos" ? "on" : ""}" ${S.entAMano ? "disabled" : ""}>Pocos del sistema</button></div>
+      <div class="seg seg-sm" id="prF"><button data-f="conc" class="${fuente === "conc" ? "on" : ""}">⚖️ Conciliación del turno</button><button data-f="pocos" class="${fuente === "pocos" ? "on" : ""}" ${S.entAMano ? "disabled" : ""}>Pocos del sistema</button></div>
       <p class="muted small" id="prT"></p>
       <div id="prS"></div>
       <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="prOk">Precargar</button></div>`);
     const pintarF = () => {
       $$("#prF button", c).forEach(x => x.classList.toggle("on", x.dataset.f === fuente));
       $("#prT", c).innerHTML = fuente === "conc"
-        ? `Trae lo que <b>tú</b> contaste en tu conciliación de este turno o de hoy (a veces se hace en el turno 2): Bodega, KA y PK (en cajas). No toca lo que ya está en la entrega.`
+        ? `Trae lo contado en la conciliación de este turno o de hoy, <b>la haya hecho quien la haya hecho</b> (a veces se hace en el turno 2): Bodega, KA y PK (en cajas). No toca lo que ya está en la entrega y después se puede deshacer.`
         : (S.entAMano ? `Desactivado: ya estás agregando a mano. Para precargar los pocos, usa «Quitar todo» en cada sección.` : `⚠️ Carga <b>todos</b> los productos con pocas existencias (y los TPC). Pueden ser muchísimos. Se agregan los que falten.`);
       const secs = fuente === "conc" ? ["BODEGA", "KA", "PK"] : Object.keys(SECC);
       $("#prS", c).innerHTML = secs.map(s2 => `<label class="check"><input type="checkbox" data-s="${s2}"><span>${SECC[s2].t}</span></label>`).join("");
@@ -3095,7 +3092,7 @@ async function onEntClick(e) {
       if (!secs.length) { toast("Marca al menos una sección.", "bad"); return; }
       if (fuente === "pocos" && S.entAMano) { toast("La precarga de pocos está desactivada porque ya agregaste a mano.", "bad"); return; }
       const btn = $("#prOk", c); ocupado(btn, true, "Precargando…");
-      try { const r = await api("webEntPrecargar", secs, { fuente: fuente }); ocupado(btn, false); cerrarModal(true); S.ent = r.estado; ls.setJ("ent", S.ent); toast(`Agregados: Bodega ${r.resultado.BODEGA} · TPC ${r.resultado.TPC} · KA ${r.resultado.KA} · PK ${r.resultado.PK}`, "ok", 6000); pintarEnt(); }
+      try { const r = await api("webEntPrecargar", secs, { fuente: fuente }); ocupado(btn, false); cerrarModal(true); S.ent = r.estado; ls.setJ("ent", S.ent); if (fuente === "conc" && r.resultado.deshacer) ls.setJ("entDeshacer", r.resultado.deshacer); toast(`Agregados: Bodega ${r.resultado.BODEGA} · TPC ${r.resultado.TPC} · KA ${r.resultado.KA} · PK ${r.resultado.PK}`, "ok", 6000); pintarEnt(); }
       catch (er) { ocupado(btn, false); toast(er.message, "bad", 7000); }
     };
   }
@@ -4887,128 +4884,189 @@ async function vistaRotulos(el, p, vigente, entrada) {
 
 // =====================================================================
 // SEGUIMIENTO DE ROTACIÓN: productos que no salen (p. ej. bloqueados en SAP y que no se piden en facturación).
-// Una hoja por producto, pensada para mostrar a los administrativos (y mandar como imagen por WhatsApp):
-//   · semáforo, existencias, primer vencimiento, días en bodega, último pedido en facturación
-//   · hasta cuándo puede salir por cada canal (vencimiento − días mínimos) en una línea de tiempo
-//   · lotes del WMS (cantidades ajustables a mano: quedan marcadas con ✎ y el valor del WMS)
-//   · historial: foto diaria del WMS desde que el producto entró a la lista, entradas (Rótulos para T1)
-//   · motivo (por qué no sale) y lo que se pide
+// Una tarjeta por producto (se abre y se cierra), pensada para mostrar a los administrativos y mandar por WhatsApp:
+//   · semáforo, existencias, primer vencimiento, días en bodega y proyección (cuánto sobraría)
+//   · por qué canal puede salir y hasta cuándo (barras de colores por canal)
+//   · lotes del WMS con una sugerencia por lote (canal, carpa, negociación) y cantidades ajustables (marcadas ✎)
+//   · historial de la bodega (foto diaria del WMS), entradas, motivo y lo que se pide
+// Lo bloqueado por PNC FRESCURA no se tiene en cuenta. La proyección solo usa la bodega (sin KA ni PK).
 // =====================================================================
-const ROT_CAN = ["T1", "T2", "KA"];
+const ROT_CAN = ["T1", "KA", "T2"];
 const ROT_NIV = { mal: 0, warn: 1, ok: 2 };
+const ROT_SEM = { mal: "🔴", warn: "🟠", ok: "🟢" };
+const ROT_CARPA = 30;   // con 30 días o menos ya no sale por un canal normal: a carpa
 const rotDias = (a, b) => Math.round((tV(b) - tV(a)) / 864e5);
 const rotDmy = iso => trjDmy(iso) || "—";
 const rotPct = (a, b) => a ? Math.round((b - a) / a * 100) : 0;
-// Ritmo de salida (cajas por día): con 7 días o más de foto diaria del WMS, lo que bajó día a día;
-// si no, la facturación de las conciliaciones cerradas de los últimos 30 días; si no hay, sin dato
+const esPncFrescura = i => /PNC\s*FRESCURA/i.test(String(i.est || ""));
+const rotNum = n => fm(n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
+// Días mínimos de cada canal: la hoja Sku manda; si no tiene, lo que calcula Frecs con las reglas de canales
+function canalMins(sku) {
+  const c = trjCat(sku) || {}, f = (S.inv || []).find(i => i.s === sku && i.min) || {}, m = f.min || {};
+  const v = (x, y) => { const n = trjNum(x); return n !== null ? n : (trjNum(y) !== null ? trjNum(y) : null); };
+  return { T1: v(c.t1, m.T1), T2: v(trjT2(c), m.T2), KA: v(c.ka, m.KA) };
+}
+// ¿Sale por KA? A mano (sí / no) o automático: se contó en KA en las conciliaciones de 60 días o hoy está en un módulo KA
+function saleKA(sku, kd) {
+  kd = kd || S.skuKa || {};
+  const man = kd.manual ? kd.manual[sku] : undefined;
+  if (man === true || man === false) return { si: man, como: "a mano" };
+  if ((kd.auto || []).includes(sku)) return { si: true, como: "automático: se ha contado en KA" };
+  if ((S.inv || []).some(i => i.s === sku && i.esKA && i.fis)) return { si: true, como: "automático: hay producto en módulos KA" };
+  return { si: false, como: "automático: no se ha visto en KA" };
+}
+// Canales de un vencimiento: hasta cuándo puede salir por cada uno
+function canalesDe(v, mins, hoy, ka) {
+  return ROT_CAN.map(k => {
+    const m = mins[k], lim = v && m !== null && m !== undefined ? trjMenos(v, m) : "";
+    const noAplica = k === "KA" && !ka;
+    return { k, min: m, lim, falta: lim ? rotDias(hoy, lim) : null, noAplica, abierto: !noAplica && lim && rotDias(hoy, lim) >= 0 };
+  });
+}
+// Barras por canal: verde = todavía puede salir por ese canal; gris = ya no; naranja = carpa (los últimos 30 días)
+function canalesBarras(v, mins, hoy, ka, titulo) {
+  if (!v) return "";
+  const dTot = rotDias(hoy, v);
+  if (dTot < 0) return `<div class="cb"><div class="cb-tit">${h(titulo || "Canales")}</div><div class="cb-venc">🛑 Venció el ${rotDmy(v)}: ya no sale por ningún canal.</div></div>`;
+  const tot = Math.max(1, dTot), pct = x => Math.max(0, Math.min(100, x / tot * 100));
+  const fila = c => {
+    const verde = c.noAplica ? 0 : pct(c.falta === null ? 0 : c.falta);
+    const txt = c.noAplica ? "No sale por KA" : c.falta === null ? "Sin días mínimos" : c.falta >= 0 ? `hasta el <b>${rotDmy(c.lim)}</b> · ${c.falta} ${c.falta === 1 ? "día" : "días"}` : `cerró el ${rotDmy(c.lim)}`;
+    return `<div class="cb-r ${c.noAplica ? "cb-na" : c.abierto ? "cb-si" : "cb-no"}"><span class="cb-k">${h(c.k)}<small>${c.min !== null ? `${c.min} d` : ""}</small></span>
+      <div class="cb-t">${c.noAplica ? "" : `<i class="cb-ok" style="width:${verde}%"></i>`}</div><span class="cb-x">${txt}</span></div>`;
+  };
+  const carpaIni = pct(dTot - ROT_CARPA);
+  return `<div class="cb"><div class="cb-tit">${h(titulo || "Por dónde puede salir")}</div>
+    <div class="cb-esc"><span>Hoy</span><span>Vence ${rotDmy(v)} · ${dTot} ${dTot === 1 ? "día" : "días"}</span></div>
+    ${canalesDe(v, mins, hoy, ka).map(fila).join("")}
+    <div class="cb-r cb-carpa"><span class="cb-k">Carpa<small>≤ ${ROT_CARPA} d</small></span><div class="cb-t"><i class="cb-cp" style="left:${carpaIni}%;width:${100 - carpaIni}%"></i></div><span class="cb-x">${dTot <= ROT_CARPA ? "<b>ya</b>" : `desde el ${rotDmy(trjMenos(v, ROT_CARPA))}`}</span></div>
+    <div class="cb-ley"><span><i class="cb-l-ok"></i>puede salir</span><span><i class="cb-l-no"></i>ya no</span><span><i class="cb-l-cp"></i>carpa</span></div></div>`;
+}
+// Ritmo de salida de la bodega (cajas por día): con 7 días o más de foto diaria
 function rotRitmo(sku, rit) {
   const k = rit && rit.skus ? rit.skus[sku] : null;
-  if (k && k.hd >= 7) return { r: k.hs / k.hd, fuente: `salidas del WMS de los últimos ${k.hd} días`, enConc: !!k.enConc };
-  if (k && k.enConc) return { r: (k.f || 0) / Math.max(1, rit.concDias || 1), fuente: "facturación de los últimos 30 días", enConc: true };
-  return { r: null, fuente: "", enConc: false };
+  if (k && k.hd >= 7) return { r: k.hs / k.hd, fuente: `bodega, últimos ${k.hd} días`, dias: k.hd };
+  return { r: null, fuente: "", dias: k ? k.hd : 0, desde: rit && rit.desde };
 }
-// Proyección por FEFO: cada lote sale en orden de vencimiento al ritmo de salida, hasta el último día en que
-// puede salir por algún canal (vencimiento − el menor de los días mínimos). Lo que no alcanza, sobra.
+// Proyección por FEFO (solo bodega): cada lote sale en orden de vencimiento al ritmo de la bodega, hasta el último
+// día en que puede salir por algún canal que le sirva. Lo que no alcanza, sobra.
 function rotProyectar(lotes, ritmo, hoy) {
   const r = ritmo.r;
   if (r === null) return null;
   let t = 0, sale = 0;
   const sobran = [];
-  lotes.filter(l => l.cajas > 0).forEach(l => {
-    const lims = l.canales.filter(k => k.lim).map(k => k.lim).sort((a, b) => tV(b) - tV(a));
+  lotes.filter(l => l.bod > 0).forEach(l => {
+    const lims = l.canales.filter(k => !k.noAplica && k.lim).map(k => k.lim).sort((a, b) => tV(b) - tV(a));
     const fin = lims[0] || l.v, d = fin ? rotDias(hoy, fin) : 1e5;
     let va = 0;
-    if (r > 0 && d > t) va = Math.min(l.cajas, r * (d - t));
+    if (r > 0 && d > t) va = Math.min(l.bod, r * (d - t));
     t += r > 0 ? va / r : 0; sale += va;
-    const sob = Math.round(l.cajas - va);
+    const sob = Math.round(l.bod - va);
     if (sob > 0) sobran.push({ v: l.v, c: sob, fin });
   });
   return { r, fuente: ritmo.fuente, dias: r > 0 ? Math.ceil(sale / r) : null, sobra: sobran.reduce((a, b) => a + b.c, 0), sobran };
 }
-// Todo lo de un producto vigilado, con el inventario que ya tiene la página
-function rotArmar(x, hoy, rit) {
-  const c = trjCat(x.sku) || { sku: x.sku, prod: x.sku };
-  const filas = (S.inv || []).filter(i => i.s === x.sku && i.fis);
-  const f0 = filas[0];
-  const min = f0 && f0.min ? f0.min : { T1: trjNum(c.t1), T2: trjT2(c), KA: trjNum(c.ka) };
-  const cpe = trjNum(c.cantEst) || (f0 && f0.cpe) || null, vida = trjNum(c.vida);
+// Todo lo de un producto (vigilado o candidato), con el inventario que ya tiene la página
+function rotArmar(x, d) {
+  const hoy = d.hoy, c = trjCat(x.sku) || { sku: x.sku, prod: x.sku };
+  const filas = (S.inv || []).filter(i => i.s === x.sku && i.fis && !esPncFrescura(i));
+  const f0 = filas[0] || (S.inv || []).find(i => i.s === x.sku) || null;
+  const mins = canalMins(x.sku), ka = saleKA(x.sku, d.ka);
+  const cpe = trjNum(c.cantEst) || (f0 && f0.cpe) || null, em = (f0 && f0.emp) || c.emp || "Cajas";
   const aj = (x.ajustes && x.ajustes.lotes) || {};
   const grupos = {};
   filas.forEach(i => {
     const k = i.v || "";
-    const g = grupos[k] || (grupos[k] = { v: k, c: 0, e: 0, mods: [], bloq: [], cand: [] });
-    g.c += Number(i.c) || 0; g.e += Number(i.e) || 0;
+    const g = grupos[k] || (grupos[k] = { v: k, c: 0, e: 0, bodW: 0, mods: [], bloq: [], cand: [], items: [] });
+    g.c += Number(i.c) || 0; g.e += Number(i.e) || 0; g.items.push(i);
+    if (!i.esKA && !i.esPK) g.bodW += Number(i.c) || 0;
     if (!g.mods.includes(i.m)) g.mods.push(i.m);
     if (!i.disp) { const t = String(i.est || "BLOQUEADO").trim(); if (!g.bloq.includes(t)) g.bloq.push(t); if (i.cand && !g.cand.includes(i.cand)) g.cand.push(i.cand); }
   });
   const lotes = Object.values(grupos).sort((a, b) => tV(a.v) - tV(b.v)).map(g => {
     const a = aj[g.v] && aj[g.v].c !== undefined && aj[g.v].c !== null && aj[g.v].c !== "" ? Number(aj[g.v].c) : null;
-    const cajas = a !== null && isFinite(a) ? a : g.c;
-    const d = g.v ? rotDias(hoy, g.v) : null;
-    // Días en bodega: la primera entrada registrada de ese lote (mismo vencimiento); si no hay, desde el envasado
+    const ajustado = a !== null && isFinite(a) && a !== g.c, cajas = ajustado ? a : g.c;
+    const dd = g.v ? rotDias(hoy, g.v) : null;
     const ent = (x.entradas || []).filter(e => e.vence === g.v).sort((p, q) => tV(p.rec) - tV(q.rec))[0];
-    const env = g.v && vida ? trjMenos(g.v, vida) : "";
-    const canales = ROT_CAN.map(k => { const m = trjNum(min[k]); const lim = g.v && m !== null ? trjMenos(g.v, m) : ""; return { k, min: m, lim, falta: lim ? rotDias(hoy, lim) : null }; });
-    return Object.assign(g, { cajasWms: g.c, cajas, ajustado: a !== null && isFinite(a) && a !== g.c, est: cpe ? cajas / cpe : (a !== null ? null : g.e), d, ent: ent ? ent.rec : "", diasBod: ent ? rotDias(ent.rec, hoy) : null, env, edad: env ? rotDias(env, hoy) : null, canales });
+    const carga = g.items.map(i => i.carga).filter(Boolean).sort()[0] || "";
+    const env = g.v && trjNum(c.vida) ? trjMenos(g.v, trjNum(c.vida)) : "";
+    return Object.assign(g, { cajasWms: g.c, cajas, ajustado, bod: g.c ? g.bodW * cajas / g.c : 0, est: cpe ? cajas / cpe : g.e, d: dd,
+      ent: ent ? ent.rec : (carga ? carga.slice(0, 10) : ""), entFuente: ent ? "entrada" : (carga ? "wms" : ""), diasBod: ent ? rotDias(ent.rec, hoy) : (carga ? rotDias(carga.slice(0, 10), hoy) : null),
+      edad: env ? rotDias(env, hoy) : null, canales: canalesDe(g.v, mins, hoy, ka.si) });
   }).filter(l => l.cajas > 0 || l.ajustado);
-  const total = lotes.reduce((s, l) => s + l.cajas, 0), totEst = cpe ? total / cpe : lotes.reduce((s, l) => s + (l.est || 0), 0);
-  const primero = lotes.find(l => l.cajas > 0 && l.v) || null, total0 = lotes.reduce((s, l) => s + l.cajas, 0);
-  // Semáforo con el lote que vence primero
-  let nivel = "ok", estado = "Sin existencias en el WMS", consejo = "";
+  const total = lotes.reduce((s, l) => s + l.cajas, 0), bodega = lotes.reduce((s, l) => s + l.bod, 0), totEst = cpe ? total / cpe : lotes.reduce((s, l) => s + (l.est || 0), 0);
+  const primero = lotes.find(l => l.cajas > 0 && l.v) || null;
+  const ritmo = rotRitmo(x.sku, d.ritmos), proy = lotes.length ? rotProyectar(lotes, ritmo, hoy) : null;
+  // Semáforo con el lote que vence primero y la proyección
+  let nivel = "ok", estado = lotes.length ? "" : "Sin existencias en el WMS", consejo = "";
   if (primero) {
-    const ab = primero.canales.filter(k => k.falta !== null && k.falta >= 0).sort((p, q) => q.falta - p.falta);
-    const t2 = primero.canales.find(k => k.k === "T2");
+    const ab = primero.canales.filter(k => k.abierto);
     if (primero.d < 0) { nivel = "mal"; estado = `Vencido hace ${-primero.d} ${-primero.d === 1 ? "día" : "días"}`; }
+    else if (primero.d <= ROT_CARPA) { nivel = "mal"; estado = `Vence en ${primero.d} días: es hora de carpa`; }
     else if (!ab.length) { nivel = "mal"; estado = `Ya no cumple los días de ningún canal · vence en ${primero.d} días`; }
-    else if (primero.d <= 30 || (t2 && t2.falta !== null && t2.falta <= 15)) { nivel = "mal"; estado = `Vence en ${primero.d} días`; }
-    else if (primero.d <= 60 || ab.length < ROT_CAN.length) { nivel = "warn"; estado = `Vence en ${primero.d} días`; }
+    else if (ab.every(k => k.k === "T2")) { nivel = "mal"; estado = `Solo le queda T2 · vence en ${primero.d} días`; }
+    else if (primero.d <= 60 || ab.length < primero.canales.filter(k => !k.noAplica).length) { nivel = "warn"; estado = `Vence en ${primero.d} días`; }
     else estado = `Vence en ${primero.d} días`;
-    // Si el lote que vence primero es una parte pequeña, se dice cuánto es
-    if (primero.d >= 0 && primero.cajas < total0) estado += ` · ${fm(primero.cajas)} de ${fm(total0)} ${String((f0 && f0.emp) || c.emp || "cajas").toLowerCase()}`;
-    const otro = lotes.find(l => l !== primero && l.cajas > 0 && l.canales.some(k => k.falta !== null && k.falta >= 0));
-    consejo = otro ? `Ese lote necesita una salida especial · el resto puede salir por ${otro.canales.filter(k => k.falta !== null && k.falta >= 0).map(k => CANALES[k.k] || k.k).join(", ")} (siguiente lote: vence el ${rotDmy(otro.v)})`
-      : "Ya no puede salir por ningún canal: hay que gestionar una salida especial";
+    if (primero.d >= 0 && primero.cajas < total) estado += ` · ${fm(primero.cajas)} de ${fm(total)} ${em.toLowerCase()}`;
     const cierra = ab.slice().sort((p, q) => p.falta - q.falta)[0];
-    if (ab.length) consejo = `Puede salir por ${ab.map(k => CANALES[k.k] || k.k).join(", ")} · ${CANALES[cierra.k] || cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)})`;
+    consejo = ab.length ? `Puede salir por ${ab.map(k => k.k).join(", ")} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)})` : "Hay que gestionar una salida especial antes del vencimiento";
   }
-  // Facturación (conciliaciones cerradas)
-  const fact = x.fact || [], ultF = fact.length ? fact[fact.length - 1] : null;
-  const f30 = fact.filter(f => rotDias(f.dia, hoy) <= 30);
-  // Historial (foto diaria): cuánto cambió y desde cuándo no se mueve
-  const hist = (x.hist || []).map(p => ({ dia: p.dia, c: Number(p.c) || 0 }));
+  if (proy && proy.sobra > 0 && bodega > 0) { const sev = proy.sobra >= bodega * 0.2 ? "mal" : "warn"; if (ROT_NIV[sev] < ROT_NIV[nivel]) nivel = sev; }
+  const hist = (x.hist || []).filter(p => p.bod !== null && p.bod !== undefined).map(p => ({ dia: p.dia, c: Number(p.bod) || 0 }));
   let quieto = null;
   if (hist.length > 1) { const u = hist[hist.length - 1].c; let k = hist.length - 1; while (k > 0 && hist[k - 1].c === u) k--; quieto = hist[k].dia; }
-  const ritmo = rotRitmo(x.sku, rit), proy = lotes.length ? rotProyectar(lotes, ritmo, hoy) : null;
-  // Si van a sobrar cajas, el semáforo sube (al menos naranja; rojo si sobra una quinta parte o más)
-  if (proy && proy.sobra > 0 && total > 0) { const sev = proy.sobra >= total * 0.2 ? "mal" : "warn"; if (ROT_NIV[sev] < ROT_NIV[nivel]) nivel = sev; }
   const diasBod = lotes.reduce((m, l) => l.diasBod !== null && l.diasBod > m ? l.diasBod : m, -1);
-  const edad = lotes.reduce((m, l) => l.edad !== null && l.edad > m ? l.edad : m, -1);
-  return { x, c, sku: x.sku, prod: trjMay(c.prod || (f0 && f0.p) || x.sku), pres: c.pres || "", emp: (f0 && f0.emp) || c.emp || "Cajas", cpe, vida, min, lotes, total, totEst, primero, nivel, estado, consejo,
-    fact, ultF, f30, hist, quieto, diasBod: diasBod >= 0 ? diasBod : null, edad: edad >= 0 ? edad : null, hayAjuste: lotes.some(l => l.ajustado), hoy, ritmo, proy };
+  return { x, c, sku: x.sku, prod: trjMay(c.prod || (f0 && f0.p) || x.sku), emp: em, cpe, mins, ka, lotes, total, bodega, totEst, primero, nivel, estado, consejo,
+    hist, quieto, diasBod: diasBod >= 0 ? diasBod : null, hayAjuste: lotes.some(l => l.ajustado), hoy, ritmo, proy, pnc: (S.inv || []).filter(i => i.s === x.sku && i.fis && esPncFrescura(i)).reduce((s, i) => s + (Number(i.c) || 0), 0) };
 }
-const ROT_SEM = { mal: "🔴", warn: "🟠", ok: "🟢" };
-// Línea de tiempo del lote que vence primero: hoy, cierre de cada canal y vencimiento
-function rotLinea(r) {
-  const l = r.primero; if (!l) return "";
-  // Empieza a lo sumo 30 días antes de hoy: los canales que cerraron antes se nombran aparte
-  const desde = trjMenos(r.hoy, 30);
-  const todas = l.canales.filter(k => k.lim).map(k => ({ t: CANALES[k.k] || k.k, f: k.lim, cls: k.falta < 0 ? "cerro" : "abre" }));
-  const viejas = todas.filter(m => tV(m.f) < tV(desde)), marcas = todas.filter(m => tV(m.f) >= tV(desde));
-  marcas.push({ t: "Vence", f: l.v, cls: "vence" });
-  const ini = [r.hoy].concat(marcas.map(m => m.f)).sort((a, b) => tV(a) - tV(b))[0];
-  const fin = l.v, ancho = Math.max(1, rotDias(ini, fin));
-  const pos = f => Math.max(0, Math.min(100, rotDias(ini, f) / ancho * 100));
-  const hoyP = pos(r.hoy);
-  const lista = marcas.concat([{ t: "Hoy", f: r.hoy, cls: "hoy" }]).sort((a, b) => tV(a.f) - tV(b.f) || (a.cls === "hoy" ? -1 : 1));
-  return `<div class="rtc-lin"><div class="rtc-lin-t">Hasta cuándo puede salir (lote que vence el ${rotDmy(l.v)})</div>
-    <div class="rtc-lin-b"><div class="rtc-lin-pas" style="width:${hoyP}%"></div>
-      ${lista.map((m, k) => `<div class="rtc-mk rtc-mk-${m.cls} ${k % 2 ? "abajo" : "arriba"} ${pos(m.f) < 14 ? "izq" : pos(m.f) > 86 ? "der" : ""}" style="left:${pos(m.f)}%"><span class="rtc-mk-p"></span><span class="rtc-mk-l"><b>${h(m.t)}</b> ${h(rotDmy(m.f))}</span></div>`).join("")}
-    </div>${viejas.length ? `<div class="rtc-lin-v">Ya cerró: ${viejas.map(m => `${h(m.t)} (${h(rotDmy(m.f))})`).join(" · ")}</div>` : ""}</div>`;
+// Sugerencia para un lote: por dónde sacarlo, si va a carpa y si conviene negociar
+function rotSugerencia(r, l) {
+  const em = String(r.emp || "cajas").toLowerCase(), out = [];
+  const ab = l.canales.filter(k => k.abierto), t1 = ab.find(k => k.k === "T1"), ka = ab.find(k => k.k === "KA"), t2 = ab.find(k => k.k === "T2");
+  const sob = r.proy ? (r.proy.sobran.find(s => s.v === l.v) || { c: 0 }).c : null;
+  let urg = "ok";
+  if (l.d === null) out.push({ ic: "❔", t: "Sin fecha de vencimiento en el WMS: revisar el lote antes de decidir." });
+  else if (l.d < 0) { urg = "mal"; out.push({ ic: "🛑", t: `<b>Vencido</b> hace ${-l.d} días: separar, mantener bloqueado y reportarlo para la baja.` }); }
+  else if (l.d <= ROT_CARPA) { urg = "mal"; out.push({ ic: "⛺", t: `<b>Moverlo a carpa ya</b>: le quedan ${l.d} días y con ${ROT_CARPA} o menos no sale por un canal normal. Gestionar una salida especial antes del ${rotDmy(l.v)}.` }); }
+  else if (t1) {
+    out.push({ ic: "✅", t: `<b>Sacarlo por T1</b> mientras se pueda: hasta el ${rotDmy(t1.lim)} (${t1.falta} días).${ka ? ` También por <b>KA</b> hasta el ${rotDmy(ka.lim)}.` : ""}` });
+    if (t1.falta <= 15) { urg = "warn"; out.push({ ic: "⏰", t: `T1 cierra en ${t1.falta} días: dale prioridad en el consumo de T1 desde ya.` }); }
+  } else if (ka) { urg = "warn"; out.push({ ic: "🟠", t: `<b>Ya no sale por T1. Sacarlo por KA ya</b>: hasta el ${rotDmy(ka.lim)} (${ka.falta} días).` }); }
+  else if (t2) { urg = "mal"; out.push({ ic: "🔴", t: `<b>Salida urgente</b>: ya no sale por T1${l.canales.find(k => k.k === "KA" && !k.noAplica) ? " ni por KA" : ""} y solo le queda T2 hasta el ${rotDmy(t2.lim)} (${t2.falta} días). Por T2 no alcanza a salir: pedir que lo prioricen o negociar.` }); }
+  else { urg = "mal"; out.push({ ic: "🔴", t: `Ya no cumple los días de ningún canal: gestionar una salida especial (o carpa) antes del ${rotDmy(l.v)}.` }); }
+  if (l.canales.find(k => k.k === "KA" && k.noAplica) && l.d > ROT_CARPA) out.push({ ic: "🏬", t: `Este producto no sale por KA (${h(r.ka.como)}). Si sí sale, márcalo abajo y la sugerencia cambia.` });
+  // ¿Es mucho producto para el tiempo que le queda?
+  const ult = ab.slice().sort((p, q) => q.falta - p.falta)[0];
+  const muchoSinRitmo = r.proy === null && ult && r.cpe && l.cajas >= 10 * r.cpe && ult.falta <= 45;
+  if ((sob && sob > 0) || muchoSinRitmo) {
+    if (urg === "ok") urg = "warn";
+    out.push({ ic: "📣", t: sob ? `<b>Es mucho producto para el tiempo que le queda</b>: al ritmo de la bodega (${rotNum(r.proy.r)} ${h(em)}/día) sobrarían unas <b>${fm(sob)} ${h(em)}</b> de este lote. Proponer una <b>negociación</b> para venderlo rápido (descuento, combo o un cliente grande) antes del ${rotDmy(ult ? ult.lim : l.v)}.`
+      : `<b>Son ${fm(l.cajas)} ${h(em)} (${fm(l.cajas / r.cpe)} estibas)</b> con ${ult.falta} días de canal: si no está saliendo, conviene iniciar una <b>negociación</b> para venderlo rápido.` });
+  }
+  if (l.bloq.length) out.push({ ic: "🔒", t: `Está bloqueado (${h(l.bloq.join(", "))}${l.cand.length ? ` · ${h(l.cand.join(", "))}` : ""}): mientras no lo liberen no sale por ningún canal.` });
+  return { urg, items: out };
 }
-// Gráfica pequeña del historial (cajas por día) con las entradas marcadas
+function rotSugTexto(r, l) {
+  const s = rotSugerencia(r, l);
+  return `${r.prod} (SKU ${r.sku}) · lote vence ${rotDmy(l.v)} · ${fm(l.cajas)} ${String(r.emp || "cajas").toLowerCase()}\n` + s.items.map(i => `${i.ic} ${i.t.replace(/<[^>]+>/g, "")}`).join("\n");
+}
+// Texto de la proyección
+function rotProyHtml(r) {
+  const em = String(r.emp || "cajas").toLowerCase(), p = r.proy;
+  if (!r.lotes.length) return "";
+  if (!p) {
+    const faltan = Math.max(1, 7 - (r.ritmo.dias || 0));
+    return `<div class="rtc-proy rtc-proy-nd"><b>📉 Proyección:</b> se calcula con lo que sale de la bodega (sin KA ni PK). Faltan unos ${faltan} ${faltan === 1 ? "día" : "días"} de foto diaria para tener el ritmo.</div>`;
+  }
+  const ritmo = p.r > 0 ? `La bodega saca unas <b>${rotNum(p.r)} ${h(em)} por día</b> (${h(p.fuente)})` : `<b>La bodega no lo está sacando</b> (${h(p.fuente)})`;
+  const acaba = p.r > 0 && p.dias !== null ? `: al ritmo actual se acaba en unos <b>${fm(p.dias)} días</b>` : "";
+  if (!p.sobra) return `<div class="rtc-proy rtc-proy-ok"><b>📉 Proyección:</b> ${ritmo}${acaba}. ✓ Alcanza a salir todo antes de que cierre su último canal.</div>`;
+  return `<div class="rtc-proy rtc-proy-mal"><b>📉 Proyección:</b> ${ritmo}${acaba}. <b>Sobrarían unas ${fm(p.sobra)} ${h(em)}</b>${p.r > 0 ? "" : " (todo)"}: ${p.sobran.slice(0, 4).map(x => `${fm(x.c)} del lote que vence el ${rotDmy(x.v)}`).join(" · ")}${p.sobran.length > 4 ? "…" : ""}.</div>`;
+}
+// Gráfica de la bodega por día (con las entradas marcadas)
 function rotGrafica(r) {
   const p = r.hist;
-  if (p.length < 2) return `<div class="rtc-hist-v">El historial diario empieza el ${rotDmy(p.length ? p[0].dia : r.hoy)}: cada noche se guarda cuánto hay en el WMS. Con unos días ya se ve si el producto se mueve.</div>`;
+  if (p.length < 2) return `<div class="rtc-hist-v">El historial de la bodega empieza el ${rotDmy(p.length ? p[0].dia : r.hoy)}: cada noche se guarda cuánto hay. Con unos días ya se ve si el producto se mueve.</div>`;
   const W = 640, H = 96, pad = 6, xs = p.map(q => tV(q.dia)), x0 = Math.min(...xs), x1 = Math.max(...xs), ys = p.map(q => q.c), y1 = Math.max(...ys, 1);
   const X = t => pad + (x1 > x0 ? (t - x0) / (x1 - x0) : 1) * (W - pad * 2), Y = v => H - pad - v / y1 * (H - pad * 2);
   const pts = p.map(q => `${X(tV(q.dia)).toFixed(1)},${Y(q.c).toFixed(1)}`).join(" ");
@@ -5020,57 +5078,50 @@ function rotGrafica(r) {
     <text x="${pad}" y="${H + 14}" font-size="11" fill="#666">${h(rotDmy(p[0].dia))}</text><text x="${W - pad}" y="${H + 14}" font-size="11" fill="#666" text-anchor="end">${h(rotDmy(p[p.length - 1].dia))}</text>
   </svg>`;
 }
-// Texto de la proyección (en la hoja y en los candidatos)
-function rotProyHtml(r) {
-  const em = String(r.emp || "cajas").toLowerCase(), p = r.proy;
-  if (!r.lotes.length) return "";
-  if (!p) return `<div class="rtc-proy rtc-proy-nd"><b>📉 Proyección:</b> todavía sin dato del ritmo de salida. ${r.ritmo.enConc ? "" : "No está en las conciliaciones; "}la foto diaria del WMS empezó el ${rotDmy(r.hist.length ? r.hist[0].dia : r.hoy)} y con 7 días ya se calcula.</div>`;
-  const ritmo = p.r > 0 ? `Sale a unos <b>${fm(p.r < 10 ? Math.round(p.r * 10) / 10 : Math.round(p.r))} ${h(em)} por día</b> (${h(p.fuente)})` : `<b>No está saliendo</b> (${h(p.fuente)})`;
-  const acaba = p.r > 0 && p.dias !== null ? `: al ritmo actual se acaba en unos <b>${fm(p.dias)} días</b>` : "";
-  if (!p.sobra) return `<div class="rtc-proy rtc-proy-ok"><b>📉 Proyección:</b> ${ritmo}${acaba}. ✓ Alcanza a salir todo antes de que cierre su último canal.</div>`;
-  return `<div class="rtc-proy rtc-proy-mal"><b>📉 Proyección:</b> ${ritmo}${acaba}. <b>Sobrarían unas ${fm(p.sobra)} ${h(em)}</b>${p.r > 0 ? "" : " (todo)"}: ${p.sobran.slice(0, 4).map(x => `${fm(x.c)} del lote que vence el ${rotDmy(x.v)}`).join(" · ")}${p.sobran.length > 4 ? "…" : ""}.</div>`;
-}
-// La hoja de un producto. o.ed: con cuadros para editar; o.img: para la imagen (sin botones)
+// La hoja de un producto. o.ed: con cuadros para editar; o.img: para la imagen (completa, sin botones); o.abierta
 function rotHoja(r, o) {
   o = o || {};
-  const em = r.emp || "Cajas", sinV = !r.lotes.length;
-  const first = r.primero;
+  const em = r.emp || "Cajas", sinV = !r.lotes.length, first = r.primero, abierta = o.img || o.ed || o.abierta;
   const kpi = (t, v, s, cls) => `<div class="rtc-k ${cls || ""}"><span class="rtc-kt">${t}</span><b>${v}</b>${s ? `<small>${s}</small>` : ""}</div>`;
   const h0 = r.hist.length ? r.hist[0] : null, hU = r.hist.length ? r.hist[r.hist.length - 1] : null;
-  const mov = r.hist.length > 1 ? (hU.c === h0.c ? `Sin movimiento desde el ${rotDmy(r.quieto)} (${rotDias(r.quieto, r.hoy)} días)` : `${hU.c < h0.c ? "Bajó" : "Subió"} de ${fm(h0.c)} a ${fm(hU.c)} ${h(em.toLowerCase())} desde el ${rotDmy(h0.dia)} (${rotPct(h0.c, hU.c) > 0 ? "+" : ""}${rotPct(h0.c, hU.c)} %)${r.quieto && r.quieto !== h0.dia && rotDias(r.quieto, r.hoy) >= 2 ? ` · quieto desde el ${rotDmy(r.quieto)}` : ""}`) : "";
-  const factTxt = !r.ritmo.enConc && !r.ultF ? `<b>Sin dato de facturación</b>: el producto no está en las conciliaciones` : r.ultF ? `Último pedido: <b>${rotDmy(r.ultF.dia)}</b> (hace ${rotDias(r.ultF.dia, r.hoy)} días, ${fm(r.ultF.cajas)} ${h(em.toLowerCase())}) · ${r.f30.length} ${r.f30.length === 1 ? "día" : "días"} con pedido en los últimos 30`
-    : `<b>Sin pedidos en facturación</b>${r.x.concDesde ? ` desde el ${rotDmy(r.x.concDesde)}` : ""}`;
-  const lotesH = r.lotes.map(l => {
+  const mov = r.hist.length > 1 ? (hU.c === h0.c ? `Bodega sin movimiento desde el ${rotDmy(r.quieto)} (${rotDias(r.quieto, r.hoy)} días)` : `La bodega ${hU.c < h0.c ? "bajó" : "subió"} de ${fm(h0.c)} a ${fm(hU.c)} ${h(em.toLowerCase())} desde el ${rotDmy(h0.dia)} (${rotPct(h0.c, hU.c) > 0 ? "+" : ""}${rotPct(h0.c, hU.c)} %)${r.quieto && r.quieto !== h0.dia && rotDias(r.quieto, r.hoy) >= 2 ? ` · quieta desde el ${rotDmy(r.quieto)}` : ""}`) : "";
+  const lotesH = r.lotes.map((l, k) => {
+    const sg = rotSugerencia(r, l);
     const bl = l.bloq.length ? `<span class="rtc-pill bad" title="${h(l.cand.join(" · "))}">${h(l.bloq.join(", "))}${l.cand.length ? ` · ${h(l.cand.join(", "))}` : ""}</span>` : `<span class="rtc-pill ok">Disponible</span>`;
-    const can = l.canales.map(k => `<span class="rtc-can ${k.falta === null ? "" : k.falta >= 0 ? "si" : "no"}" title="${k.lim ? `${k.falta >= 0 ? "Hasta" : "Cerró"} el ${rotDmy(k.lim)} (mínimo ${k.min} días)` : ""}">${h(k.k)}</span>`).join("");
+    const can = l.canales.map(c2 => `<span class="rtc-can ${c2.noAplica ? "na" : c2.abierto ? "si" : "no"}" title="${c2.noAplica ? "No sale por KA" : c2.lim ? `${c2.falta >= 0 ? "Hasta" : "Cerró"} el ${rotDmy(c2.lim)} (mínimo ${c2.min} días)` : ""}">${h(c2.k)}</span>`).join("");
     const cant = o.ed ? `<input type="number" min="0" inputmode="numeric" class="rtc-in-c" data-lv="${h(l.v)}" value="${l.ajustado ? h(l.cajas) : ""}" placeholder="${h(fm(l.cajasWms))}">`
       : `<b>${fm(l.cajas)}</b>${l.ajustado ? ` <span class="rtc-aj" title="Ajustado a mano">✎</span><br><small class="rtc-wms">WMS: ${fm(l.cajasWms)}</small>` : ""}`;
-    return `<tr><td data-l="Vence"><b>${h(rotDmy(l.v))}</b><br><small class="${l.d !== null && l.d <= 30 ? "rtc-rojo" : ""}">${l.d === null ? "" : l.d < 0 ? `vencido (${-l.d} d)` : `${l.d} días`}</small></td>
+    const sgBtn = o.img ? `<div class="rtc-sg-img rtc-sg-${sg.urg}">${sg.items.slice(0, 2).map(i => `${i.ic} ${i.t}`).join("<br>")}</div>`
+      : `<button type="button" class="rtc-sg-b rtc-sg-${sg.urg}" data-sug="${k}" title="Ver la sugerencia para este lote">💡 ${sg.urg === "mal" ? "Urgente" : sg.urg === "warn" ? "Atención" : "Sugerencia"}</button>`;
+    // En pantalla el botón de la sugerencia va debajo de la fecha (en el celular la tabla se corre de lado); en la imagen, su columna
+    return `<tr><td data-l="Vence"><b>${h(rotDmy(l.v))}</b><br><small class="${l.d !== null && l.d <= ROT_CARPA ? "rtc-rojo" : ""}">${l.d === null ? "" : l.d < 0 ? `vencido (${-l.d} d)` : `${l.d} días`}</small>${o.img ? "" : `<div class="rtc-sg-w">${sgBtn}</div>`}</td>
       <td data-l="${h(em)}" class="num">${cant}</td><td data-l="Estibas" class="num">${l.est === null ? "—" : fm(l.est)}</td>
       <td data-l="Estado">${bl}</td><td data-l="Canales"><div class="rtc-cans">${can}</div></td>
-      <td data-l="En bodega">${l.ent ? `${l.diasBod} días<br><small>entró ${h(rotDmy(l.ent))}</small>` : l.edad !== null ? `<small>sin entrada registrada<br>envasado hace ${l.edad} d</small>` : "—"}</td>
-      <td data-l="Módulos"><small>${h(l.mods.join(", "))}</small></td></tr>`;
+      <td data-l="En bodega">${l.diasBod !== null ? `${l.diasBod} días<br><small>${l.entFuente === "entrada" ? "entró" : "cargado"} ${h(rotDmy(l.ent))}</small>` : l.edad !== null ? `<small>envasado hace ${l.edad} d</small>` : "—"}</td>
+      ${o.img ? `<td data-l="Sugerencia" class="rtc-td-sg">${sgBtn}</td>` : ""}</tr>`;
   }).join("");
   const ent = (r.x.entradas || []).slice(0, 6);
   const txt = (t, v, id, ph) => o.ed ? `<label class="rtc-txt"><span>${t}</span><textarea id="${id}" maxlength="300" rows="2" placeholder="${h(ph)}">${h(v)}</textarea></label>`
     : v ? `<div class="rtc-nota"><span>${t}</span>${h(v)}</div>` : "";
-  return `<div class="rtc-hoja rtc-${r.nivel}" data-sku="${h(r.sku)}">
-    <div class="rtc-cab"><div class="rtc-sem">${ROT_SEM[r.nivel]}</div><div class="rtc-tit"><div class="rtc-p">${h(r.prod)}</div><div class="rtc-s">SKU <b>${h(r.sku)}</b>${r.pres ? ` · ${h(r.pres)}` : ""}${r.cpe ? ` · ${fm(r.cpe)} ${h(em.toLowerCase())} por estiba` : ""}${r.vida ? ` · vida útil ${fm(r.vida)} días` : ""}</div></div>
-      <div class="rtc-tot"><b>${fm(r.total)}</b><span>${h(em.toLowerCase())}${r.totEst ? ` · ${fm(r.totEst)} estibas` : ""}</span></div></div>
+  const proyCorta = !r.lotes.length ? "" : !r.proy ? "Sin ritmo aún" : r.proy.sobra ? `Sobrarían ${fm(r.proy.sobra)}` : "Alcanza";
+  const cab = `<div class="rtc-cab" ${o.img ? "" : `data-tog="${h(r.sku)}" role="button" tabindex="0" aria-expanded="${abierta ? "true" : "false"}"`}><div class="rtc-sem">${ROT_SEM[r.nivel]}</div>
+      <div class="rtc-tit"><div class="rtc-p">${h(r.prod)}</div><div class="rtc-s">SKU <b>${h(r.sku)}</b>${abierta ? "" : ` · ${h(r.estado)}${r.proy && r.proy.sobra ? ` · <span class="rtc-rojo">sobrarían ${fm(r.proy.sobra)}</span>` : ""}`}</div></div>
+      <div class="rtc-tot"><b>${fm(r.total)}</b><span>${h(em.toLowerCase())}${r.totEst ? ` · ${fm(r.totEst)} est.` : ""}</span></div>${o.img ? "" : `<span class="rtc-chev">${abierta ? "▴" : "▾"}</span>`}</div>`;
+  if (!abierta) return `<div class="rtc-hoja rtc-${r.nivel} rtc-cerrada" data-sku="${h(r.sku)}">${cab}</div>`;
+  return `<div class="rtc-hoja rtc-${r.nivel}" data-sku="${h(r.sku)}">${cab}
     <div class="rtc-est rtc-est-${r.nivel}"><b>${h(r.estado)}</b>${r.consejo ? `<span>${h(r.consejo)}</span>` : ""}</div>
-    ${sinV ? `<div class="rtc-vacio">No aparece en el WMS: ya salió todo. Puedes quitarlo de la lista.</div>` : `
-    <div class="rtc-ks">${kpi("Existencias", `${fm(r.total)} <small>${h(em.toLowerCase())}</small>`, r.totEst ? `${fm(r.totEst)} estibas · ${r.lotes.length} ${r.lotes.length === 1 ? "lote" : "lotes"}` : `${r.lotes.length} ${r.lotes.length === 1 ? "lote" : "lotes"}`)}
-      ${kpi("Vence primero", first ? rotDmy(first.v) : "—", first ? (first.d < 0 ? `vencido hace ${-first.d} días` : `faltan ${first.d} días`) : "", first && first.d <= 30 ? "rojo" : first && first.d <= 60 ? "nar" : "")}
-      ${kpi("En bodega", r.diasBod !== null ? `${r.diasBod} días` : r.edad !== null ? `${r.edad} días` : "—", r.diasBod !== null ? "desde la entrada más vieja" : r.edad !== null ? "desde el envasado (sin entrada registrada)" : "")}
-      ${!r.ritmo.enConc && !r.ultF ? kpi("Facturación", "Sin dato", "no está en las conciliaciones") : kpi("Facturación", r.ultF ? `hace ${rotDias(r.ultF.dia, r.hoy)} días` : "Sin pedidos", r.ultF ? `último pedido ${rotDmy(r.ultF.dia)}` : r.x.concDesde ? `desde el ${rotDmy(r.x.concDesde)}` : "", r.ultF ? "" : "rojo")}</div>
+    ${sinV ? `<div class="rtc-vacio">No aparece en el WMS (sin contar PNC frescura): ya salió todo. Puedes quitarlo de la lista.</div>` : `
+    <div class="rtc-ks">${kpi("Existencias", `${fm(r.total)} <small>${h(em.toLowerCase())}</small>`, `${r.totEst ? `${fm(r.totEst)} estibas · ` : ""}bodega ${fm(r.bodega)}`)}
+      ${kpi("Vence primero", first ? rotDmy(first.v) : "—", first ? (first.d < 0 ? `vencido hace ${-first.d} días` : `faltan ${first.d} días`) : "", first && first.d <= ROT_CARPA ? "rojo" : first && first.d <= 60 ? "nar" : "")}
+      ${kpi("En bodega", r.diasBod !== null ? `${r.diasBod} días` : "—", r.diasBod !== null ? "desde lo más viejo" : "")}
+      ${kpi("Proyección", proyCorta, r.proy ? (r.proy.r > 0 ? `${rotNum(r.proy.r)}/día en bodega` : "la bodega no lo saca") : "se calcula con 7 días de foto", r.proy && r.proy.sobra ? "rojo" : "")}</div>
+    ${first ? canalesBarras(first.v, r.mins, r.hoy, r.ka.si, `Por dónde puede salir el lote que vence el ${rotDmy(first.v)}`) : ""}
     ${rotProyHtml(r)}
-    ${rotLinea(r)}
-    <div class="rtc-st">Lotes en el WMS</div>
-    <div class="rtc-tab-w"><table class="rtc-tab"><thead><tr><th>Vence</th><th class="num">${h(em)}</th><th class="num">Estibas</th><th>Estado</th><th>Canales</th><th>En bodega</th><th>Módulos</th></tr></thead><tbody>${lotesH}</tbody></table></div>
+    <div class="rtc-st">Lotes en el WMS${r.pnc ? ` <span class="rtc-st-n">(sin ${fm(r.pnc)} ${h(em.toLowerCase())} bloqueadas por PNC frescura)</span>` : ""}</div>
+    <div class="rtc-tab-w"><table class="rtc-tab"><thead><tr><th>Vence</th><th class="num">${h(em)}</th><th class="num">Estibas</th><th>Estado</th><th>Canales</th><th>En bodega</th>${o.img ? "<th>Sugerencia</th>" : ""}</tr></thead><tbody>${lotesH}</tbody></table></div>
     ${r.hayAjuste && !o.ed ? `<div class="rtc-pie-n">✎ Cantidad ajustada a mano para esta presentación; debajo, lo que dice el WMS.</div>` : ""}`}
-    <div class="rtc-st">Historial</div>
+    <div class="rtc-st">Historial de la bodega</div>
     <div class="rtc-hist">${rotGrafica(r)}${mov ? `<div class="rtc-mov">${mov}</div>` : ""}
-      <div class="rtc-fac">🧾 ${factTxt}</div>
       ${ent.length ? `<div class="rtc-ent">🚛 Entradas: ${ent.map(e => `<span>${h(rotDmy(e.rec))} · ${fm(e.est)} est. · vence ${h(rotDmy(e.vence))}</span>`).join("")}</div>` : `<div class="rtc-ent rtc-gris">🚛 Sin entradas registradas en Rótulos para T1 en el último año</div>`}</div>
     ${txt("Por qué no sale", r.x.motivo, "rotMot", "Ej: bloqueado en SAP porque no pasa rentas")}${txt("Qué se pide", r.x.pedido, "rotPed", "Ej: liberarlo para facturación antes del 20/12")}
     <div class="rtc-firma"><span>𝐹𝓇𝑒𝒸𝓈! · Seguimiento de rotación · ${h(rotDmy(r.hoy))}</span><span>Datos del WMS${r.x.editadoPor ? ` · editado por ${h(r.x.editadoPor)}` : ""}</span></div>
@@ -5080,10 +5131,10 @@ function rotHoja(r, o) {
 function rotResumen(rs, hoy) {
   return `<div class="rtc-hoja rtc-res"><div class="rtc-cab"><div class="rtc-sem">🐢</div><div class="rtc-tit"><div class="rtc-p">PRODUCTOS CON BAJA ROTACIÓN</div><div class="rtc-s">Bodega Itagüí · ${h(rotDmy(hoy))} · ${rs.length} ${rs.length === 1 ? "producto" : "productos"}</div></div></div>
     <table class="rtc-tab"><thead><tr><th></th><th>Producto</th><th class="num">Existencias</th><th>Vence primero</th><th>Canales que le quedan<br><small>(lote que vence primero)</small></th><th class="num">Sobrarían<br><small>(proyección)</small></th></tr></thead><tbody>
-    ${rs.map(r => { const l = r.primero, ab = l ? l.canales.filter(k => k.falta !== null && k.falta >= 0) : [];
+    ${rs.map(r => { const l = r.primero, ab = l ? l.canales.filter(k => k.abierto) : [];
       return `<tr><td>${ROT_SEM[r.nivel]}</td><td><b>${h(r.prod)}</b><br><small>SKU ${h(r.sku)}${r.x.motivo ? ` · ${h(r.x.motivo)}` : ""}</small></td><td class="num"><b>${fm(r.total)}</b><br><small>${r.totEst ? `${fm(r.totEst)} est.` : ""}</small></td>
-        <td>${l ? `<b>${h(rotDmy(l.v))}</b><br><small>${l.d < 0 ? "vencido" : `${l.d} días`}</small>` : "—"}</td><td>${l ? (ab.length ? ab.map(k => `<span class="rtc-can si">${h(k.k)}</span> <small>hasta ${h(rotDmy(k.lim))}</small>`).join("<br>") : `<span class="rtc-rojo">Ninguno</span>`) : "—"}</td>
-        <td class="num">${!r.proy ? `<small>sin dato</small>` : r.proy.sobra ? `<span class="rtc-rojo">${fm(r.proy.sobra)}</span>` : `<span class="rtc-verde">0</span>`}</td></tr>`; }).join("")}</tbody></table>
+        <td>${l ? `<b>${h(rotDmy(l.v))}</b><br><small>${l.d < 0 ? "vencido" : `${l.d} días`}</small>` : "—"}</td><td>${l ? (l.d <= ROT_CARPA ? `<span class="rtc-rojo">Carpa</span>` : ab.length ? ab.map(k => `<span class="rtc-can si">${h(k.k)}</span> <small>hasta ${h(rotDmy(k.lim))}</small>`).join("<br>") : `<span class="rtc-rojo">Ninguno</span>`) : "—"}</td>
+        <td class="num">${!r.proy ? `<small>sin ritmo aún</small>` : r.proy.sobra ? `<span class="rtc-rojo">${fm(r.proy.sobra)}</span>` : `<span class="rtc-verde">0</span>`}</td></tr>`; }).join("")}</tbody></table>
     <div class="rtc-firma"><span>𝐹𝓇𝑒𝒸𝓈! · Seguimiento de rotación</span><span>🔴 urgente · 🟠 atención · 🟢 a tiempo</span></div></div>`;
 }
 // Imágenes para WhatsApp: una por hoja; en el celular se abre «Compartir», en el computador se descargan
@@ -5111,28 +5162,50 @@ async function rotCompartir(files, texto) {
   files.forEach((f, k) => setTimeout(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); }, k * 350));
   return "descargado";
 }
+// Ventana de la sugerencia de un lote (con KA a mano, copiar y marcar en consumo)
+function rotModalSug(r, l, alCambiarKA) {
+  const sg = rotSugerencia(r, l), puedeEd = puede("validador");
+  const c = abrirModal(`<h3>💡 Sugerencia · lote que vence el ${h(rotDmy(l.v))}</h3>
+    <p class="muted small">${h(r.prod)} · SKU ${h(r.sku)} · ${fm(l.cajas)} ${h(String(r.emp || "cajas").toLowerCase())}${l.est ? ` (${fm(l.est)} estibas)` : ""} · ${h(l.mods.join(", "))}</p>
+    <div class="sg-l">${sg.items.map(i => `<div class="sg-i"><span class="sg-ic">${i.ic}</span><div>${i.t}</div></div>`).join("")}</div>
+    ${canalesBarras(l.v, r.mins, r.hoy, r.ka.si, "Canales de este lote")}
+    <div class="sg-ka"><b>🏬 ¿Sale por KA?</b> <span class="small muted">${r.ka.si ? "Sí" : "No"} (${h(r.ka.como)})</span>
+      ${puedeEd ? `<div class="seg seg-sm" id="sgKa"><button data-ka="1">Sí sale</button><button data-ka="0">No sale</button><button data-ka="">Automático</button></div>` : ""}</div>
+    <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="sgCopiar">📋 Copiar</button>${typeof modalMarcar === "function" && l.mods.length ? `<button class="btn primary" id="sgMarcar">🚚 Marcar consumo</button>` : ""}</div>`);
+  $("#sgCopiar", c).onclick = async () => { try { await navigator.clipboard.writeText(rotSugTexto(r, l)); toast("Sugerencia copiada: pégala en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
+  const mk = $("#sgMarcar", c); if (mk) mk.onclick = () => { const it = l.items.slice().sort((a, b) => (a.esOp - b.esOp) || cmpMod(a, b))[0]; cerrarModal(true); modalMarcar(r.sku, it.m, l.v); };
+  const ka = $("#sgKa", c);
+  if (ka) ka.onclick = async e => {
+    const b = e.target.closest("[data-ka]"); if (!b) return;
+    const v = b.dataset.ka === "" ? null : b.dataset.ka === "1";
+    try { S.skuKa = await api("webSkuKaPoner", r.sku, v); cerrarModal(true); toast(v === null ? "KA: lo decide Frecs" : v ? "Marcado: sale por KA" : "Marcado: no sale por KA", "ok", 2500); if (alCambiarKA) alCambiarKA(); }
+    catch (er) { toast(er.message, "bad", 6000); }
+  };
+}
 VISTAS.rotacion = async (el, p, vigente) => {
   const [, , d0] = await Promise.all([cargarCat(), cargarInv().catch(() => null), api("webRotacion")]);
   if (!vigente()) return;
-  let d = d0, editando = "";
+  let d = d0, editando = "", verCand = 10;
+  S.skuKa = d.ka || S.skuKa;
   const puedeEd = puede("validador");
-  let verCand = 10;
-  const armar = () => d.lista.map(x => rotArmar(x, d.hoy, d.ritmos)).sort((a, b) => ROT_NIV[a.nivel] - ROT_NIV[b.nivel] || ((a.primero ? a.primero.d : 1e6) - (b.primero ? b.primero.d : 1e6)));
-  el.innerHTML = cab("🐢 Seguimiento de rotación", "Escoge los productos que no están saliendo (p. ej. bloqueados en SAP o que no se piden en facturación). Para cada uno sale una hoja para mostrar a los administrativos: cuánto hay, cuándo vence, hasta cuándo puede salir por cada canal, cuántos días lleva en bodega, si se está pidiendo en facturación y el historial. Puedes escribir por qué no sale y qué se pide, y ajustar cantidades para presentar (quedan marcadas con ✎ junto a lo que dice el WMS). «Compartir» arma la imagen para WhatsApp. La proyección calcula a qué ritmo sale (con la foto diaria del WMS cuando hay 7 días o más; si no, con la facturación de las conciliaciones) y cuánto sobraría saliendo por FEFO hasta que cierre su último canal. En «Candidatos para vigilar» salen los productos que conviene agregar.",
-      `<button class="btn primary" id="rotTodo">📤 Compartir todos</button>`) +
+  const abiertas = new Set(ls.getJ("rotAbiertas", []));
+  const guardarAb = () => ls.setJ("rotAbiertas", [...abiertas]);
+  const armar = () => d.lista.map(x => rotArmar(x, d)).sort((a, b) => ROT_NIV[a.nivel] - ROT_NIV[b.nivel] || ((a.primero ? a.primero.d : 1e6) - (b.primero ? b.primero.d : 1e6)));
+  el.innerHTML = cab("🐢 Seguimiento de rotación", "Los productos que no están saliendo (p. ej. bloqueados en SAP). Toca una tarjeta para abrirla: cuánto hay, cuándo vence, por qué canal puede salir y hasta cuándo, cuánto sobraría al ritmo de la bodega y una sugerencia por lote (💡). No cuenta lo bloqueado por PNC frescura. La proyección mide solo lo que sale de la bodega (sin KA ni PK), con la foto diaria del WMS. «Compartir» arma la imagen para WhatsApp.",
+      `<button class="btn sm" id="rotTog">Abrir todas</button><button class="btn primary" id="rotTodo">📤 Compartir todos</button>`) +
     (puedeEd ? `<div class="card rtc-add"><div class="rtc-add-f">${campoAuto("rotQ", "Agregar producto: nombre o SKU (ej: aguila light 269)")}</div></div>` : "") +
     `<div id="rotRes"></div><details class="card rtc-cand" id="rotCand"><summary></summary><div id="rotCandL"></div></details><div id="rotL" class="rtc-lista"></div>`;
-  // Candidatos: productos con existencias que no están en la lista y que conviene vigilar. Primero los que,
-  // según la proyección, dejarían cajas sin salir; después los que no se mueven y los que vencen pronto.
+  // Candidatos: con existencias, fuera de la lista y que conviene vigilar (primero lo que sobraría según la proyección)
   const candidatos = () => {
-    const ya = new Set(d.lista.map(x => x.sku)), skus = [...new Set((S.inv || []).filter(i => i.fis && i.s).map(i => i.s))].filter(k => !ya.has(k));
-    return skus.map(k => rotArmar({ sku: k, ajustes: {}, entradas: [], fact: [], hist: [] }, d.hoy, d.ritmos)).map(r => {
-      const p = r.proy, l = r.primero, mot = [];
-      if (p && p.sobra > 0) mot.push(`sobrarían ${fm(p.sobra)}`);
-      if (p && p.r === 0) mot.push("sin salidas en 30 días");
-      if (l && l.d >= 0 && l.d <= 60 && l.cajas >= (r.cpe || 1)) mot.push(`vence en ${l.d} días`);
+    const ya = new Set(d.lista.map(x => x.sku)), skus = [...new Set((S.inv || []).filter(i => i.fis && i.s && !esPncFrescura(i)).map(i => i.s))].filter(k => !ya.has(k));
+    return skus.map(k => rotArmar({ sku: k, ajustes: {}, entradas: [], hist: [] }, d)).map(r => {
+      const pr = r.proy, l = r.primero, mot = [];
+      if (pr && pr.sobra > 0) mot.push(`sobrarían ${fm(pr.sobra)}`);
+      if (pr && pr.r === 0 && r.bodega > 0) mot.push("la bodega no lo saca");
+      if (l && l.d >= 0 && l.d <= 60 && l.cajas >= (r.cpe || 1)) mot.push(l.d <= ROT_CARPA ? `carpa: vence en ${l.d} días` : `vence en ${l.d} días`);
+      if (l && l.d >= 0 && l.d > ROT_CARPA && l.canales.filter(k => k.abierto).every(k => k.k === "T2") && l.canales.some(k => k.abierto)) mot.push("solo le queda T2");
       if (l && l.d < 0) mot.push("tiene vencido");
-      return Object.assign(r, { mot, puntos: (p ? p.sobra : 0) + (p && p.r === 0 ? r.total * 0.5 : 0) + (l && l.d <= 60 ? Math.max(0, 60 - l.d) * 10 : 0) });
+      return Object.assign(r, { mot, puntos: (pr ? pr.sobra : 0) + (pr && pr.r === 0 ? r.bodega * 0.5 : 0) + (l && l.d <= 60 ? Math.max(0, 60 - l.d) * 10 : 0) });
     }).filter(r => r.mot.length && r.total > 0).sort((a, b) => b.puntos - a.puntos || ROT_NIV[a.nivel] - ROT_NIV[b.nivel]);
   };
   const pintarCand = () => {
@@ -5141,11 +5214,11 @@ VISTAS.rotacion = async (el, p, vigente) => {
     if (!cs.length) return;
     $("summary", box).innerHTML = `💡 <b>Candidatos para vigilar</b> <span class="sec-n">${cs.length}</span> <span class="small muted">productos que podrían quedarse sin salir</span>`;
     const em = r => String(r.emp || "cajas").toLowerCase();
-    $("#rotCandL", el).innerHTML = `<div class="small muted rtc-cand-a">Según la proyección (ritmo de salida del WMS o de la facturación, saliendo por FEFO hasta que cierre su último canal), los que vencen pronto y los que no se mueven. Toca «＋ Vigilar» para agregarlo.${Object.values((d.ritmos && d.ritmos.skus) || {}).some(k => k.hd >= 7) ? "" : " <b>Ojo:</b> mientras no haya 7 días de foto diaria del WMS, el ritmo sale de la facturación de las conciliaciones y puede quedarse corto (no todo lo que sale pasa por la conciliación): tómalo como una alerta para revisar, no como dato final."}</div>
-      <div class="rtc-cand-l">${cs.slice(0, verCand).map(r => { const l = r.primero, p = r.proy;
+    $("#rotCandL", el).innerHTML = `<div class="small muted rtc-cand-a">Según la proyección (lo que sale de la bodega, saliendo por FEFO hasta que cierre su último canal), los que vencen pronto, los que solo pueden salir por T2 y los que la bodega no está sacando. Toca «＋ Vigilar» para agregarlo.${d.ritmos && Object.values(d.ritmos.skus || {}).some(k => k.hd >= 7) ? "" : " <b>Ojo:</b> mientras no haya 7 días de foto de la bodega, la proyección no se calcula y los candidatos salen solo por fecha."}</div>
+      <div class="rtc-cand-l">${cs.slice(0, verCand).map(r => { const l = r.primero, pr = r.proy;
         return `<div class="rtc-cand-i"><span class="rtc-cand-s">${ROT_SEM[r.nivel]}</span><div class="rtc-cand-d"><b>${h(r.prod)}</b> <span class="small muted">SKU ${h(r.sku)}</span>
           <div class="small">${fm(r.total)} ${h(em(r))}${r.totEst ? ` · ${fm(r.totEst)} est.` : ""}${l ? ` · vence primero ${h(rotDmy(l.v))} (${l.d < 0 ? "vencido" : l.d + " d"})` : ""}</div>
-          <div class="small">${p ? (p.r > 0 ? `Sale ~${fm(p.r < 10 ? Math.round(p.r * 10) / 10 : Math.round(p.r))}/día` : "Sin salidas") + ` (${h(p.fuente)})` : "Sin dato de ritmo"}</div>
+          <div class="small">${pr ? (pr.r > 0 ? `Bodega saca ~${rotNum(pr.r)}/día` : "La bodega no lo saca") : "Sin ritmo todavía"}</div>
           <div class="rtc-cand-m">${r.mot.map(m => `<span>${h(m)}</span>`).join("")}</div></div>
           <button class="btn sm primary" data-vig="${h(r.sku)}">＋ Vigilar</button></div>`; }).join("")}</div>
       ${cs.length > verCand ? `<button class="btn sm" id="rotCandMas">Ver ${Math.min(10, cs.length - verCand)} más</button>` : ""}`;
@@ -5155,26 +5228,31 @@ VISTAS.rotacion = async (el, p, vigente) => {
     if (e.target.closest("#rotCandMas")) { verCand += 10; pintarCand(); return; }
     const b = e.target.closest("[data-vig]"); if (!b) return;
     ocupado(b, true, "…");
-    try { d = await api("webRotacionAgregar", b.dataset.vig); toast("Agregado al seguimiento", "ok", 2000); pintar(); }
+    try { d = await api("webRotacionAgregar", b.dataset.vig); abiertas.add(b.dataset.vig); guardarAb(); toast("Agregado al seguimiento", "ok", 2000); pintar(); }
     catch (er) { ocupado(b, false); toast(er.message, "bad", 6000); }
   };
+  let rsAct = [];
   const pintar = () => {
     pintarCand();
-    const rs = armar(), n = { mal: 0, warn: 0, ok: 0 };
+    const rs = rsAct = armar(), n = { mal: 0, warn: 0, ok: 0 };
     rs.forEach(r => n[r.nivel]++);
-    $("#rotRes", el).innerHTML = rs.length ? `<div class="rtc-resumen"><span><b>${rs.length}</b> ${rs.length === 1 ? "producto vigilado" : "productos vigilados"}</span><span>🔴 <b>${n.mal}</b> urgentes</span><span>🟠 <b>${n.warn}</b> en atención</span><span>🟢 <b>${n.ok}</b> a tiempo</span></div>` : "";
+    const sob = rs.reduce((a, r) => a + (r.proy ? r.proy.sobra : 0), 0);
+    $("#rotRes", el).innerHTML = rs.length ? `<div class="rtc-resumen"><span><b>${rs.length}</b> ${rs.length === 1 ? "producto vigilado" : "productos vigilados"}</span><span>🔴 <b>${n.mal}</b> urgentes</span><span>🟠 <b>${n.warn}</b> en atención</span><span>🟢 <b>${n.ok}</b> a tiempo</span>${sob ? `<span>📉 sobrarían <b>${fm(sob)}</b> cajas en total</span>` : ""}</div>` : "";
     $("#rotTodo", el).disabled = !rs.length;
-    $("#rotL", el).innerHTML = rs.length ? rs.map(r => `<div class="rtc-item">
-        <div class="rtc-bar">${editando === r.sku ? `<button class="btn primary sm" data-r="guardar" data-s="${h(r.sku)}">Guardar</button><button class="btn sm" data-r="cancelar">Cancelar</button><span class="small muted">Cantidad vacía = la del WMS</span>`
-          : `<button class="btn sm primary" data-r="compartir" data-s="${h(r.sku)}">📤 Compartir</button>${puedeEd ? `<button class="btn sm" data-r="editar" data-s="${h(r.sku)}">✎ Editar</button><button class="btn sm del" data-r="quitar" data-s="${h(r.sku)}" title="Quitar de la lista">${ICO_DEL}</button>` : ""}`}</div>
-        ${rotHoja(r, { ed: editando === r.sku })}</div>`).join("")
-      : vacio(puedeEd ? "Todavía no hay productos en la lista. Escribe arriba el nombre o el SKU del producto que no está saliendo." : "Todavía no hay productos en la lista.", "🐢");
+    $("#rotTog", el).classList.toggle("hidden", !rs.length);
+    $("#rotTog", el).textContent = rs.length && rs.every(r => abiertas.has(r.sku)) ? "Cerrar todas" : "Abrir todas";
+    $("#rotL", el).innerHTML = rs.length ? rs.map(r => { const ab = abiertas.has(r.sku) || editando === r.sku;
+      return `<div class="rtc-item">
+        ${ab ? `<div class="rtc-bar">${editando === r.sku ? `<button class="btn primary sm" data-r="guardar" data-s="${h(r.sku)}">Guardar</button><button class="btn sm" data-r="cancelar">Cancelar</button><span class="small muted">Cantidad vacía = la del WMS</span>`
+          : `<button class="btn sm primary" data-r="compartir" data-s="${h(r.sku)}">📤 Compartir</button>${puedeEd ? `<button class="btn sm" data-r="editar" data-s="${h(r.sku)}">✎ Editar</button><button class="btn sm del" data-r="quitar" data-s="${h(r.sku)}" title="Quitar de la lista">${ICO_DEL}</button>` : ""}`}</div>` : ""}
+        ${rotHoja(r, { ed: editando === r.sku, abierta: ab })}</div>`; }).join("")
+      : vacio(puedeEd ? "Todavía no hay productos en la lista. Escribe arriba el nombre o el SKU del producto que no está saliendo, o escoge uno de los candidatos." : "Todavía no hay productos en la lista.", "🐢");
   };
   if (puedeEd) {
     autoSku($("#rotQ", el), async c => {
       const inp = $("#rotQ", el);
       if (d.lista.some(x => x.sku === c.sku)) { toast(`${c.sku} ya está en la lista.`, "warn"); inp.value = ""; return; }
-      try { d = await api("webRotacionAgregar", c.sku); toast(`${c.sku} · ${c.prod} agregado`, "ok", 2500); inp.value = ""; pintar(); }
+      try { d = await api("webRotacionAgregar", c.sku); abiertas.add(c.sku); guardarAb(); toast(`${c.sku} · ${c.prod} agregado`, "ok", 2500); inp.value = ""; pintar(); }
       catch (er) { toast(er.message, "bad", 6000); }
     }, { max: 20 });
   }
@@ -5192,15 +5270,21 @@ VISTAS.rotacion = async (el, p, vigente) => {
     ocupado(b, false);
   };
   $("#rotTodo", el).onclick = e => { const rs = armar(); if (rs.length) compartir(rs, e.currentTarget, true); };
+  $("#rotTog", el).onclick = () => { const todas = rsAct.every(r => abiertas.has(r.sku)); rsAct.forEach(r => todas ? abiertas.delete(r.sku) : abiertas.add(r.sku)); guardarAb(); pintar(); };
+  const alternar = sku => { if (editando === sku) return; abiertas.has(sku) ? abiertas.delete(sku) : abiertas.add(sku); guardarAb(); pintar(); };
+  $("#rotL", el).addEventListener("keydown", e => { const t = e.target.closest("[data-tog]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); alternar(t.dataset.tog); } });
   $("#rotL", el).onclick = async e => {
+    const sg = e.target.closest("[data-sug]");
+    if (sg) { const sku = sg.closest("[data-sku]").dataset.sku, r = rsAct.find(x => x.sku === sku); if (r) rotModalSug(r, r.lotes[+sg.dataset.sug], pintar); return; }
+    const tg = e.target.closest("[data-tog]"); if (tg) return alternar(tg.dataset.tog);
     const b = e.target.closest("[data-r]"); if (!b) return;
-    const a = b.dataset.r, sku = b.dataset.s, r = sku && armar().find(x => x.sku === sku);
+    const a = b.dataset.r, sku = b.dataset.s, r = sku && rsAct.find(x => x.sku === sku);
     if (a === "compartir" && r) return compartir([r], b, false);
     if (a === "editar") { editando = sku; pintar(); const t = $("#rotMot", el); if (t) t.focus(); return; }
     if (a === "cancelar") { editando = ""; pintar(); return; }
     if (a === "quitar" && r) {
       if (!(await confirmar("Quitar de la lista", `¿Quitar <b>${h(r.sku)} · ${h(r.prod)}</b> del seguimiento? Se borran el motivo, lo que se pide y los ajustes; el historial diario queda guardado por si lo vuelves a agregar.`, "Quitar", true))) return;
-      try { d = await api("webRotacionQuitar", sku); toast("Quitado de la lista", "ok"); pintar(); } catch (er) { toast(er.message, "bad", 6000); }
+      try { d = await api("webRotacionQuitar", sku); abiertas.delete(sku); guardarAb(); toast("Quitado de la lista", "ok"); pintar(); } catch (er) { toast(er.message, "bad", 6000); }
       return;
     }
     if (a === "guardar" && r) {
@@ -5212,6 +5296,85 @@ VISTAS.rotacion = async (el, p, vigente) => {
       catch (er) { ocupado(b, false); toast(er.message, "bad", 6000); }
     }
   };
+  pintar();
+};
+
+// =====================================================================
+// ¿POR QUÉ CANAL SALE? El usuario escoge el producto y escribe una fecha de vencimiento: Frecs dice por qué canales
+// puede salir (días mínimos de la hoja Sku), si ya es hora de carpa y dónde está ese lote en la bodega.
+// En los módulos de fila (A, B, C, D1–D13 y D26–D42), con varios lotes en el mismo módulo, mira la fecha de ingreso
+// (carga en el WMS): lo que entró después queda adelante y tapa lo de atrás. Avisa si el lote buscado está tapado
+// por una fecha más larga del mismo producto (daña FEFO). En B10, B37 y C8, que pueden tener productos distintos,
+// avisa también si lo tapa otro producto. En los demás módulos solo da la información del producto buscado.
+// =====================================================================
+const MOD_FILA = m => { const x = /^([A-Z]+)(\d+)$/.exec(String(m || "").toUpperCase()); if (!x) return false; const n = +x[2];
+  return x[1] === "A" || x[1] === "B" || x[1] === "C" || (x[1] === "D" && ((n >= 1 && n <= 13) || (n >= 26 && n <= 42))); };
+const MOD_MIXTOS = new Set(["B10", "B37", "C8"]);
+function tapadoEn(lote) {
+  const m = String(lote.m).toUpperCase();
+  if (!MOD_FILA(m)) return null;
+  const otros = (S.inv || []).filter(i => i.fis && String(i.m).toUpperCase() === m && i !== lote && !(i.s === lote.s && i.v === lote.v && i.carga === lote.carga));
+  if (!otros.length) return { solo: true };
+  const despues = otros.filter(i => i.carga && lote.carga && i.carga > lote.carga);
+  const mismos = despues.filter(i => i.s === lote.s && i.v && lote.v && tV(i.v) > tV(lote.v));
+  const ajenos = MOD_MIXTOS.has(m) ? despues.filter(i => i.s !== lote.s) : [];
+  const antes = otros.filter(i => i.carga && lote.carga && i.carga < lote.carga && (i.s === lote.s || MOD_MIXTOS.has(m)));
+  return { mismos, ajenos, adelante: !despues.filter(i => i.s === lote.s || MOD_MIXTOS.has(m)).length, antes };
+}
+VISTAS.canalfecha = async (el, p, vigente) => {
+  await Promise.all([cargarCat(), cargarInv().catch(() => null)]);
+  if (!vigente()) return;
+  api("webSkuKa").then(k => { S.skuKa = k; if (vigente() && st.sku && st.v) pintar(); }).catch(() => {});
+  const st = S.canalF || (S.canalF = { sku: "", v: "" });
+  el.innerHTML = cab("🧭 ¿Por qué canal sale?", "Escoge el producto y escribe la fecha de vencimiento. Frecs dice por qué canales puede salir y hasta cuándo (días mínimos de la hoja Sku), si ya es hora de moverlo a carpa (30 días o menos) y dónde está ese lote. En los módulos A, B, C, D1–D13 y D26–D42 avisa si el lote está tapado por una fecha más larga que entró después; en B10, B37 y C8, también si lo tapa otro producto.") +
+    `<div class="card cf-f"><div class="cf-campos">${campoAuto("cfP", "Nombre o SKU (ej: aguila light 269)", st.sku ? `${st.sku} · ${(trjCat(st.sku) || {}).prod || ""}` : "")}
+      <label class="field"><span>Fecha de vencimiento</span><input type="date" id="cfV" value="${h(st.v)}"></label></div>
+      <div id="cfLotes" class="cf-lotes"></div></div><div id="cfR"></div>`;
+  const lotesDe = sku => {
+    const g = {};
+    (S.inv || []).filter(i => i.s === sku && i.fis && i.v).forEach(i => { (g[i.v] = g[i.v] || { v: i.v, c: 0 }).c += Number(i.c) || 0; });
+    return Object.values(g).sort((a, b) => tV(a.v) - tV(b.v));
+  };
+  const pintarLotes = () => {
+    const ls2 = st.sku ? lotesDe(st.sku) : [];
+    $("#cfLotes", el).innerHTML = ls2.length ? `<span class="small muted">Fechas en el WMS:</span> ${ls2.map(x => `<button type="button" class="chip-f ${x.v === st.v ? "on" : ""}" data-fv="${h(x.v)}">${h(rotDmy(x.v))} <small>${fm(x.c)}</small></button>`).join("")}` : (st.sku ? `<span class="small muted">Este producto no tiene existencias en el WMS: igual puedes escribir una fecha.</span>` : "");
+  };
+  const pintar = () => {
+    pintarLotes();
+    const box = $("#cfR", el);
+    if (!st.sku) { box.innerHTML = vacio("Escoge el producto para empezar.", "🧭"); return; }
+    if (!st.v) { box.innerHTML = vacio("Escribe la fecha de vencimiento (o toca una de las fechas del WMS).", "📅"); return; }
+    const c = trjCat(st.sku) || {}, hoy = trjHoy(), d = rotDias(hoy, st.v), mins = canalMins(st.sku), ka = saleKA(st.sku);
+    const can = canalesDe(st.v, mins, hoy, ka.si), ab = can.filter(k => k.abierto);
+    // Veredicto
+    let cls = "ok", ic = "✅", t = "", sub = "";
+    if (d < 0) { cls = "mal"; ic = "🛑"; t = `Vencido hace ${-d} ${-d === 1 ? "día" : "días"}`; sub = "No sale por ningún canal: separar, mantener bloqueado y reportarlo."; }
+    else if (d <= ROT_CARPA) { cls = "mal"; ic = "⛺"; t = `Es hora de moverlo a carpa`; sub = `Le quedan ${d} ${d === 1 ? "día" : "días"} (con ${ROT_CARPA} o menos ya no sale por un canal normal). Gestionar una salida especial antes del ${rotDmy(st.v)}.`; }
+    else if (!ab.length) { cls = "mal"; ic = "🔴"; t = "No sale por ningún canal"; sub = `Le quedan ${d} días y no cumple los días mínimos de ningún canal: gestionar una salida especial o carpa.`; }
+    else if (ab.every(k => k.k === "T2")) { cls = "mal"; ic = "🔴"; t = "Solo puede salir por T2"; sub = `Hasta el ${rotDmy(ab[0].lim)} (${ab[0].falta} días). Por T2 no alcanza: pedir salida urgente o negociar.`; }
+    else { const cierra = ab.slice().sort((a, b) => a.falta - b.falta)[0]; cls = ab.some(k => k.k === "T1") ? (cierra.falta <= 15 ? "warn" : "ok") : "warn"; ic = cls === "ok" ? "✅" : "🟠";
+      t = `Sale por ${ab.map(k => k.k).join(", ")}`; sub = `${ab.some(k => k.k === "T1") ? "Dale prioridad a T1" : "Ya no sale por T1: sácalo por KA"} · ${cierra.k} cierra en ${cierra.falta} ${cierra.falta === 1 ? "día" : "días"} (${rotDmy(cierra.lim)}).`; }
+    // Dónde está ese lote
+    const lotes = (S.inv || []).filter(i => i.s === st.sku && i.fis && i.v === st.v).sort(cmpMod);
+    const fila = i => {
+      const tp = tapadoEn(i), tags = [];
+      if (tp && !tp.solo) {
+        tp.mismos.forEach(o => tags.push(`<div class="cf-tap mal">⚠️ <b>Tapado por una fecha más larga</b>: vence ${h(rotDmy(o.v))} (${fm(o.c)}) · entró el ${h(rotDmy((o.carga || "").slice(0, 10)))}, después de este lote. Daña FEFO.</div>`));
+        tp.ajenos.forEach(o => tags.push(`<div class="cf-tap mal">⚠️ <b>Tapado por otro producto</b>: ${h(o.s)} · ${h(o.p)} (vence ${h(rotDmy(o.v))}) · entró el ${h(rotDmy((o.carga || "").slice(0, 10)))}.</div>`));
+        if (!tags.length) tags.push(tp.adelante ? `<div class="cf-tap ok">✓ Está adelante: es lo último que entró${MOD_MIXTOS.has(String(i.m).toUpperCase()) ? "" : " de este producto"} en el módulo.</div>` : `<div class="cf-tap ok">✓ Lo que tiene adelante es del mismo producto con fecha igual o más corta: no daña FEFO.</div>`);
+      }
+      return `<div class="cf-mod"><div class="cf-mod-c">${modChip(i.m)}<div><b>${qty(i.e, i.c, i.u, i.emp)}</b><div class="small muted">${i.disp ? "Disponible" : h(i.est)}${i.cand ? ` · candado ${h(i.cand)}` : ""}${i.carga ? ` · entró el ${h(rotDmy(i.carga.slice(0, 10)))}` : ""}${i.esKA ? " · zona KA" : i.esPK ? " · picking / PREV" : ""}</div></div></div>${tags.join("")}</div>`;
+    };
+    const otros = lotesDe(st.sku).filter(x => x.v !== st.v);
+    box.innerHTML = `<div class="cf-ver cf-${cls}"><div class="cf-ic">${ic}</div><div><div class="cf-t">${h(t)}</div><div class="cf-s">${h(sub)}</div>
+        <div class="cf-p">${h(trjMay(c.prod || st.sku))} · SKU ${h(st.sku)} · vence ${h(rotDmy(st.v))} · ${d < 0 ? "vencido" : `${d} días`}</div></div></div>
+      <div class="card cf-card">${canalesBarras(st.v, mins, hoy, ka.si, "Canales (días mínimos de la hoja Sku)")}
+        <div class="small muted cf-ka">🏬 KA: ${ka.si ? "sí sale" : "no sale"} (${h(ka.como)}). Mínimos: ${ROT_CAN.map(k => `${k} ${mins[k] !== null ? mins[k] + " d" : "—"}`).join(" · ")}.</div></div>
+      <div class="card cf-card"><h3 class="cf-h">📍 Dónde está ese lote</h3>${lotes.length ? lotes.map(fila).join("") : `<div class="small muted">No hay producto con esa fecha en el WMS.${otros.length ? ` Fechas que sí hay: ${otros.map(x => rotDmy(x.v)).join(", ")}.` : ""}</div>`}</div>`;
+  };
+  autoSku($("#cfP", el), c => { st.sku = c.sku; pintar(); }, { max: 20 });
+  $("#cfV", el).addEventListener("change", e => { st.v = e.target.value || ""; pintar(); });
+  $("#cfLotes", el).onclick = e => { const b = e.target.closest("[data-fv]"); if (!b) return; st.v = b.dataset.fv; const i = $("#cfV", el); i.value = st.v; const tx = i.parentNode.querySelector(".fecha-txt"); if (tx) tx.value = rotDmy(st.v); pintar(); };
   pintar();
 };
 

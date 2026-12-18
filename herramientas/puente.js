@@ -606,6 +606,8 @@
         webAuditorias: a => ["auditorias_listar", {}],
         webAuditoria: a => ["auditoria_obtener", { p_id: Number(a[1]) }],
         webAuditoriaGuardar: a => ["auditoria_guardar", { p_id: a[1] ? Number(a[1]) : 0, p_zona: String(a[2] || ""), p_rango: String(a[3] || ""), p_lineas: Array.isArray(a[4]) ? a[4].map(l => { const x = Object.assign({}, l); delete x._ed; return x; }) : [], p_resumen: a[5] || null, p_cerrar: a[6] === true }],
+        webAuditoriaLineas: a => ["auditoria_lineas", { p_id: Number(a[1]), p_cambios: (Array.isArray(a[2]) ? a[2] : []).map(l => { const x = Object.assign({}, l); delete x._ed; return x; }), p_quitar: Array.isArray(a[3]) ? a[3] : [], p_resumen: a[4] || null }],
+        webAuditoriaEstado: a => ["auditoria_estado", { p_id: Number(a[1]), p_accion: String(a[2] || ""), p_resumen: a[3] || null }],
         webEquipoT1: a => ["equipo_t1", { p_accion: String(a[1] || ""), p_equipo: String(a[2] || ""), p_nombre: String(a[3] || ""), p_pin: String(a[4] || "") }],
         webVerifActivo: a => ["verificador_activo", { p_id: Number(a[1]), p_activo: a[2] === true }],
         webVerifPermiso: a => ["verificador_permiso", { p_nombre: String(a[1] || ""), p_permiso: a[2] === true }],

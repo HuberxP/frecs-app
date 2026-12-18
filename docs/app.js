@@ -5565,6 +5565,9 @@ const audKey = () => Math.random().toString(36).slice(2, 9);
 const audDmy = v => v ? rotDmy(v) : "—";
 const audAhora = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const audDias = n => `${n} ${Math.abs(n) === 1 ? "día" : "días"}`;
+// Cada módulo con su color (borde y nombre) para no confundir una tarjeta con la de al lado
+const AUD_COL = ["#4c7cf0", "#a259e6", "#14a3a3", "#e8710a", "#d6336c", "#2f9e44"];
+const audColor = m => AUD_COL[audNum(m) % AUD_COL.length];
 // Estado de una línea: pend (sin revisar), ok (sin tapar), tapa (al frente fecha más larga), corta (al frente más corta),
 // no (no está), extra (otra referencia al frente, no está en el aplicativo)
 function audEstado(l) {
@@ -5680,6 +5683,12 @@ VISTAS.auditoria = async (el, p, vigente) => {
   await Promise.all([cargarCat(), cargarInv()]);
   if (!vigente()) return;
   let lista = null, a = null, tGuardar = 0, guardando = false, estadoG = "", soloPend = false;
+  // Varias personas en la misma auditoría: se mandan solo las líneas cambiadas y cada 12 s se traen las de los demás
+  const sucio = new Set(), quitados = new Set();
+  const abierta = () => a && a.estado === "ABIERTA";
+  const marcar = l => { l.por = S.usuario.nombre; l.en = audAhora(); sucio.add(l.k); };
+  // Copia en el equipo con lo que falta por subir (por si se va el internet)
+  const borrador = () => { if (a) ls.setJ("audBorrador", Object.assign({}, a, { _pend: [...sucio], _quit: [...quitados] })); };
   const bor = ls.getJ("audBorrador", null);
   const zonas = () => { const z = {}; (S.inv || []).filter(i => i.fis).forEach(i => { const k = audZona(i.m); if (k) (z[k] = z[k] || new Set()).add(String(i.m).toUpperCase()); }); return Object.keys(z).sort(ordenMod).map(k => ({ z: k, n: z[k].size })); };
   // ---- Inicio: auditorías abiertas, historial y empezar una nueva
@@ -5689,24 +5698,27 @@ VISTAS.auditoria = async (el, p, vigente) => {
       <div class="card aud-nueva"><h3>Nueva auditoría</h3><p class="small muted">Escoge la zona. Frecs lista sus módulos en orden con la fecha del aplicativo (la de <b>atrás</b>, por donde se actualiza). Pasas por el <b>frente</b> y anotas la fecha que ves: si es más larga, la línea está tapando la fecha corta.</p>
         <div class="aud-zs">${zonas().map(x => `<button type="button" class="aud-z" data-z="${h(x.z)}"><b>${h(x.z)}</b><small>${x.n} ${x.n === 1 ? "módulo" : "módulos"}</small></button>`).join("")}</div>
         <div class="aud-rango small"><span>Solo un tramo (opcional): del</span><input type="number" id="audD" min="1" inputmode="numeric" placeholder="1"><span>al</span><input type="number" id="audH" min="1" inputmode="numeric" placeholder="último"></div></div>
-      ${bor && !bor.id ? `<div class="card aud-bor"><b>📝 Auditoría sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
+      ${bor && (!bor.id || (bor._pend || []).length) && bor.estado === "ABIERTA" ? `<div class="card aud-bor"><b>📝 Cambios sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
       <div class="card"><h3>Auditorías</h3><div id="audL">${loader()}</div></div>`;
-    $("#audBor", el) && ($("#audBor", el).onclick = () => abrirAud(bor));
+    $("#audBor", el) && ($("#audBor", el).onclick = async () => {
+      if (bor.id) { try { return abrirAud(await api("webAuditoria", bor.id)); } catch (e) {} }
+      abrirAud(bor); (bor._pend || []).forEach(k => sucio.add(k)); guardar(true);
+    });
     $$(".aud-z", el).forEach(b => b.onclick = () => nueva(b.dataset.z));
     try { lista = await api("webAuditorias"); } catch (e) { if (vigente() && $("#audL", el)) $("#audL", el).innerHTML = `<div class="small muted">${e.red ? "Sin conexión: no se pudo traer el historial." : h(e.message)}</div>`; return; }
     if (!vigente() || !$("#audL", el)) return;
     $("#audL", el).innerHTML = lista.length ? lista.map(x => { const rs = x.resumen || {};
-      return `<button type="button" class="aud-it" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.estado === "ABIERTA" ? "🟡 abierta" : "✅ cerrada"}</b>
-        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.tapa || 0} tapados · ${rs.crit} críticos` : ""}</small></span></button>`; }).join("")
+      return `<button type="button" class="aud-it" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.cancelada ? "❌ cancelada" : x.estado === "ABIERTA" ? "🟡 abierta · cualquiera puede ayudar" : "✅ cerrada"}</b>
+        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${x.estado === "ABIERTA" && x.editada_por && x.editada_por !== x.creada_por ? ` · última edición: ${h(x.editada_por)}` : ""}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.tapa || 0} tapados · ${rs.crit} críticos` : ""}</small></span></button>`; }).join("")
       : `<div class="small muted">Todavía no hay auditorías.</div>`;
     $("#audL", el).onclick = async e => {
       const b = e.target.closest("[data-id]"); if (!b) return;
-      try { const x = await api("webAuditoria", Number(b.dataset.id)); abrirAud(x, x.estado === "CERRADA"); } catch (er) { toast(er.message, "bad", 5000); }
+      try { const x = await api("webAuditoria", Number(b.dataset.id)); abrirAud(x, x.estado !== "ABIERTA"); } catch (er) { toast(er.message, "bad", 5000); }
     };
   };
   const nueva = z => {
     const d = trjEnt($("#audD", el).value), hh = trjEnt($("#audH", el).value);
-    const ab = (lista || []).find(x => x.zona === z && x.estado === "ABIERTA" && (x.rango || "") === (d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : ""));
+    const ab = (lista || []).find(x => x.zona === z && x.estado === "ABIERTA" && !x.cancelada && (x.rango || "") === (d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : ""));
     if (ab) {
       const c = abrirModal(`<h3>Ya hay una auditoría abierta de la zona ${h(z)}</h3><p class="muted">La empezó ${h(ab.creada_por)} el ${h(fechaCorta(ab.creada_en))}${ab.resumen && ab.resumen.tot ? ` · lleva ${ab.resumen.rev}/${ab.resumen.tot} revisadas` : ""}.</p>
         <div class="modal-actions"><button class="btn" id="anNueva">Empezar otra nueva</button><button class="btn primary" id="anSeguir">Seguir la abierta</button></div>`);
@@ -5725,20 +5737,62 @@ VISTAS.auditoria = async (el, p, vigente) => {
   // ---- Guardar (solo, unos segundos después de cada cambio)
   const marcarG = t => { estadoG = t; const e = $("#audG", el); if (e) e.textContent = t; };
   const guardar = async ya => {
-    if (!a || a.estado === "CERRADA") return;
-    ls.setJ("audBorrador", a);
+    if (!abierta()) return;
+    borrador();
     clearTimeout(tGuardar);
     if (!ya) { marcarG("Guardando…"); tGuardar = setTimeout(() => guardar(true), 2500); return; }
     if (guardando) { tGuardar = setTimeout(() => guardar(true), 1500); return; }
     guardando = true;
     const r = audAnalizar(a), resumen = { tot: r.tot, rev: r.rev, pct: r.pct, tapa: r.tapa, crit: r.crit.length, difs: r.difs.length };
+    const env = [...sucio], qu = [...quitados];
     try {
-      const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, resumen, false);
-      a.id = x.id; a.creada_en = x.creada_en || a.creada_en; ls.setJ("audBorrador", a);
+      if (!a.id) {
+        const x = await api("webAuditoriaGuardar", 0, a.zona, a.rango || "", a.lineas, resumen, false);
+        a.id = x.id; a.creada_en = x.creada_en || a.creada_en; a.ver = x.ver; sucio.clear(); quitados.clear();
+      } else if (env.length || qu.length) {
+        env.forEach(k => sucio.delete(k)); qu.forEach(k => quitados.delete(k));
+        const x = await api("webAuditoriaLineas", a.id, a.lineas.filter(l => env.includes(l.k)), qu, resumen);
+        fusionar(x);
+      }
+      borrador();
       marcarG(`✓ Guardado ${new Date().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`);
-    } catch (e) { marcarG(e.red || e.tarde ? "📴 Sin internet: guardado en este equipo" : "⚠️ " + e.message); }
+    } catch (e) {
+      env.forEach(k => sucio.add(k)); qu.forEach(k => quitados.add(k));
+      marcarG(e.red || e.tarde ? "📴 Sin internet: guardado en este equipo" : "⚠️ " + e.message);
+      if (/ya está (cerrada|cancelada)|ya no está abierta/.test(e.message || "")) traer(true);
+    }
     finally { guardando = false; }
   };
+  // Mezcla lo del servidor (lo que hicieron los demás) con lo que esta persona aún no ha subido
+  const firma = l => [l.k, l.m, l.s, l.sv, l.fv, l.no ? 1 : 0, l.nota || "", l.por || ""].join("|");
+  const fusionar = x => {
+    if (!x || !a) return;
+    const antes = new Map(a.lineas.map(l => [l.k, l])), estAntes = a.estado;
+    if (Array.isArray(x.lineas)) {
+      const nuevas = x.lineas.filter(r => !quitados.has(r.k)).map(r => sucio.has(r.k) && antes.has(r.k) ? antes.get(r.k) : Object.assign({}, r, { _ed: antes.has(r.k) ? antes.get(r.k)._ed : false }));
+      const est = new Set(nuevas.map(l => l.k));
+      a.lineas.forEach(l => { if (sucio.has(l.k) && !est.has(l.k)) nuevas.push(l); });
+      a.lineas = nuevas;
+    }
+    ["estado", "ver", "editada_por", "editada_en", "cerrada_por", "cancelada", "cancelada_por"].forEach(k => { if (x[k] !== undefined) a[k] = x[k]; });
+    if (a.estado !== estAntes) { toast(a.cancelada ? `${a.cancelada_por || "Alguien"} canceló esta auditoría` : `${a.cerrada_por || "Alguien"} cerró esta auditoría`, "warn", 5000); ls.del("audBorrador"); return pintar(); }
+    // Repinta solo los módulos que cambiaron (y no el que se está escribiendo)
+    const cambio = new Set();
+    a.lineas.forEach(l => { const o = antes.get(l.k); if (!o || firma(o) !== firma(l)) cambio.add(l.m); });
+    antes.forEach((o, k) => { if (!a.lineas.some(l => l.k === k)) cambio.add(o.m); });
+    if (!cambio.size) return;
+    let todo = false;
+    cambio.forEach(m => { if (!refMod(m)) todo = true; });
+    if (todo) pintar(); else barra();
+    const ult = $("#audU", el); if (ult) ult.innerHTML = ultTxt();
+  };
+  const traer = async forzar => {
+    if (!a || !a.id || guardando || (!forzar && (sucio.size || quitados.size))) return;
+    try { const x = await api("webAuditoria", a.id); if (a && a.id === x.id && !guardando && (forzar || x.ver !== a.ver)) fusionar(x); } catch (e) {}
+  };
+  clearInterval(S.audPoll);
+  S.audPoll = setInterval(() => { if (!vigente()) return clearInterval(S.audPoll); if (abierta() && document.visibilityState === "visible") traer(); }, 12000);
+  const ultTxt = () => a && a.editada_por ? `Última edición: <b>${h(a.editada_por)}</b>${a.editada_en ? ` · ${h(fechaCorta(a.editada_en))}` : ""}` : "";
   // ---- Pantalla de la auditoría
   const lineaHtml = (l, cerr) => {
     const e = audEstado(l), ed = !l.extra && l.sv !== l.sv0, otras = (l.fechas || []).filter(v => v !== l.sv);
@@ -5755,30 +5809,40 @@ VISTAS.auditoria = async (el, p, vigente) => {
             : `<label class="aud-f"><span>Fecha al frente</span><input type="date" data-f="fv" value="${h(l.fv || "")}"></label>`}</div></div>
       ${cerr ? (l.nota ? `<div class="aud-nota">📝 ${h(l.nota)}</div>` : "") : `<div class="aud-l-acc">${!l.extra && !l.no ? `<button type="button" class="btn sm aud-ig" data-a="igual">= Misma fecha (no está tapado)</button><button type="button" class="btn sm" data-a="no">✗ No está</button>` : ""}
         ${l.extra ? `<button type="button" class="btn sm" data-a="quitar">🗑 Quitar</button>` : ""}<input type="text" class="aud-nt" data-f="nota" maxlength="120" placeholder="Nota (opcional)" value="${h(l.nota || "")}"></div>`}
+      ${l.por && e !== "pend" ? `<div class="aud-por">✓ ${h(l.por)}${l.en ? ` · ${h(fechaCorta(l.en))}` : ""}</div>` : ""}
     </div>`;
   };
   const modHtml = (m, cerr, an) => {
     const ls_ = a.lineas.filter(l => l.m === m), x = an.mods.find(y => y.m === m) || { cr: [], pend: 0 };
     if (soloPend && !x.pend && !cerr) return "";
-    return `<div class="card aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}"><div class="aud-m-cab"><b class="aud-m-n">${h(m)}</b><span class="small muted">${ls_.length} ${ls_.length === 1 ? "producto" : "productos"}${x.pend ? ` · ${x.pend} sin revisar` : " · revisado"}</span></div>
+    return `<div class="card aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}" style="--mc:${audColor(m)}"><div class="aud-m-cab"><b class="aud-m-n">${h(m)}</b><span class="small muted">${ls_.length} ${ls_.length === 1 ? "producto" : "productos"}${x.pend ? ` · ${x.pend} sin revisar` : ""}</span>${x.pend ? "" : `<span class="aud-m-rev">✓ Revisado</span>`}</div>
       ${x.cr.length ? `<div class="aud-m-cr">${x.cr.map(c => `<div class="aud-c-${c.t}">⚠️ ${h(c.txt)}</div>`).join("")}</div>` : ""}
       ${ls_.map(l => lineaHtml(l, cerr)).join("")}
       ${cerr ? "" : `<button type="button" class="aud-add" data-add="${h(m)}">＋ Al frente hay otra referencia en ${h(m)}</button>`}</div>`;
   };
   const pintar = () => {
-    const cerr = a.estado === "CERRADA", an = audAnalizar(a), y = window.scrollY;
+    const cerr = !abierta(), an = audAnalizar(a), y = window.scrollY;
     const mods = [...new Set(a.lineas.map(l => l.m))].sort(ordenMod);
     el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
       <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
         <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias</span>
-        <span class="small muted" id="audG">${cerr ? `Cerrada por ${h(a.cerrada_por || "")}` : h(estadoG)}</span></div>
+        <span class="small muted" id="audG">${cerr ? (a.cancelada ? `❌ Cancelada por ${h(a.cancelada_por || "")}` : `Cerrada por ${h(a.cerrada_por || "")}`) : h(estadoG)}</span></div>
+        ${cerr ? "" : `<div class="aud-equipo small">👥 Cualquiera puede ayudar: que abra <b>Auditoría bodega</b> en su Frecs y escoja esta. Lo de los demás aparece solo. <span id="audU">${ultTxt()}</span></div>`}
         <div class="aud-bar-b">${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>`}
-          <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button>`}</div></div>
+          <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button><button class="btn sm aud-cancel" id="audCan">🗑 Cancelar auditoría</button>`}</div></div>
       <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Nada que mostrar.</div>`}</div>`;
     window.scrollTo(0, y);
   };
   const abrirAud = (x, verInf) => {
     a = x; a.lineas = (a.lineas || []).map(l => Object.assign({ k: audKey() }, l));
+    sucio.clear(); quitados.clear();
+    // Cambios de este equipo que no se alcanzaron a subir (sin internet): se recuperan y se suben
+    const b = ls.getJ("audBorrador", null);
+    if (b && a.id && b.id === a.id && a.estado === "ABIERTA" && ((b._pend || []).length || (b._quit || []).length)) {
+      (b._pend || []).forEach(k => { const lb = (b.lineas || []).find(l => l.k === k); if (!lb) return; const i = a.lineas.findIndex(l => l.k === k); if (i >= 0) a.lineas[i] = lb; else a.lineas.push(lb); sucio.add(k); });
+      (b._quit || []).forEach(k => { a.lineas = a.lineas.filter(l => l.k !== k); quitados.add(k); });
+      if (sucio.size || quitados.size) setTimeout(() => guardar(true), 300);
+    }
     estadoG = a.id ? "" : "Sin guardar todavía";
     pintar(); if (verInf) informe();
   };
@@ -5788,14 +5852,31 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const sig = ls_.slice(i + 1).find(x => x.classList.contains("aud-e-pend"));
     const t = sig && sig.querySelector(".aud-fis .fecha-txt"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
   }, 60);
+  // Repinta un módulo (para no perder el foco ni el scroll); false si no estaba en pantalla
+  const refMod = m => {
+    const card = el.querySelector(`.aud-m[data-m="${CSS.escape(m)}"]`);
+    if (!card || !card.isConnected) return false;
+    // Si alguien está escribiendo en este módulo, se le devuelve el cursor (y lo que llevaba escrito) al mismo campo
+    const act = document.activeElement, enCard = act && card.contains(act) && /INPUT|TEXTAREA/.test(act.tagName);
+    const foco = enCard ? { k: (act.closest("[data-k]") || {}).dataset ? act.closest("[data-k]").dataset.k : "", sel: act.dataset.f ? `[data-f="${act.dataset.f}"]` : act.classList.contains("fecha-txt") ? ".aud-fis .fecha-txt" : "", v: act.value, i: act.selectionStart } : null;
+    try {
+      const t = document.createElement("div"); t.innerHTML = modHtml(m, !abierta(), audAnalizar(a));
+      const nuevo = t.firstElementChild; if (nuevo) card.replaceWith(nuevo); else card.remove();
+      if (foco && foco.k && foco.sel && nuevo) {
+        const f = nuevo.querySelector(`.aud-l[data-k="${foco.k}"] ${foco.sel}`);
+        if (f) { if (f.value !== foco.v && foco.sel !== '[data-f="fv"]') f.value = foco.v; f.focus({ preventScroll: true }); try { f.setSelectionRange(foco.i, foco.i); } catch (e) {} }
+      }
+      return true;
+    } catch (e) { return false; }
+  };
   const refrescar = (k, todo) => {
     if (todo) return pintar();
-    // Repinta solo el módulo de esa línea (para no perder el foco ni el scroll)
     const l = linea(k); if (!l) return pintar();
-    const card = el.querySelector(`.aud-m[data-m="${CSS.escape(l.m)}"]`), an = audAnalizar(a);
-    if (!card || !card.isConnected) return pintar();
-    try { const t = document.createElement("div"); t.innerHTML = modHtml(l.m, false, an); if (t.firstElementChild) card.replaceWith(t.firstElementChild); else card.remove(); }
-    catch (e) { return pintar(); }
+    if (!refMod(l.m)) return pintar();
+    barra();
+  };
+  const barra = () => {
+    const an = audAnalizar(a);
     const bt = $(".aud-bar-t span", el), pr = $(".aud-prog i", el);
     if (bt) bt.innerHTML = `<b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias`;
     if (pr) pr.style.width = `${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%`;
@@ -5812,7 +5893,8 @@ VISTAS.auditoria = async (el, p, vigente) => {
       if (!cat) { toast("Escoge el producto de la lista.", "warn"); return; }
       const v = $("#aaV", c).value;
       if (!v) { toast("Escribe la fecha que ves al frente.", "warn"); return; }
-      a.lineas.push({ k: audKey(), m, s: cat.sku, p: cat.prod, sv: "", fechas: [], se: null, sv0: "", est: "", fv: v, no: false, extra: true, nota: "" });
+      const nl = { k: audKey(), m, s: cat.sku, p: cat.prod, sv: "", fechas: [], se: null, sv0: "", est: "", fv: v, no: false, extra: true, nota: "" };
+      a.lineas.push(nl); marcar(nl);
       cerrarModal(true); pintar(); guardar();
     };
   };
@@ -5829,7 +5911,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
   };
   const informe = () => {
     const c = abrirModal(`${audInformeHtml(a)}
-      <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="aiCop">📋 Copiar texto</button><button class="btn" id="aiImg">📤 Imagen</button>${a.estado === "CERRADA" ? "" : `<button class="btn primary" id="aiFin">✅ Cerrar auditoría</button>`}</div>`, { wide: true });
+      <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="aiCop">📋 Copiar texto</button><button class="btn" id="aiImg">📤 Imagen</button>${abierta() ? `<button class="btn primary" id="aiFin">✅ Cerrar auditoría</button>` : ""}</div>`, { wide: true });
     $("#aiCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTexto(a)); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
     $("#aiImg", c).onclick = async () => {
       const b = $("#aiImg", c); ocupado(b, true);
@@ -5841,10 +5923,12 @@ VISTAS.auditoria = async (el, p, vigente) => {
       const an = audAnalizar(a);
       if (an.pend) { cerrarModal(true); if (!(await confirmar("¿Cerrar la auditoría?", `Quedan ${an.pend} ${an.pend === 1 ? "línea" : "líneas"} sin revisar. Después de cerrarla ya no se puede editar.`, "Cerrar igual"))) return; }
       else { cerrarModal(true); if (!(await confirmar("¿Cerrar la auditoría?", "Después de cerrarla ya no se puede editar; el informe queda guardado.", "Cerrar auditoría"))) return; }
-      const fin2 = fin; ocupado(fin2, true);
       try {
-        const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, { tot: an.tot, rev: an.rev, pct: an.pct, tapa: an.tapa, crit: an.crit.length, difs: an.difs.length }, true);
-        a.id = x.id; a.estado = "CERRADA"; a.cerrada_por = S.usuario.nombre; ls.del("audBorrador");
+        await guardar(true);
+        if (!a.id || sucio.size || quitados.size) throw new Error("No se pudieron subir los últimos cambios. Revisa la conexión e inténtalo otra vez.");
+        const an2 = audAnalizar(a);
+        const x = await api("webAuditoriaEstado", a.id, "cerrar", { tot: an2.tot, rev: an2.rev, pct: an2.pct, tapa: an2.tapa, crit: an2.crit.length, difs: an2.difs.length });
+        ["estado", "ver", "cerrada_por"].forEach(k => a[k] = x[k]); ls.del("audBorrador");
         toast("Auditoría cerrada", "ok"); pintar(); informe();
       } catch (e) { toast(e.red || e.tarde ? "Se necesita internet para cerrar la auditoría." : e.message, "bad", 6000); }
     };
@@ -5852,35 +5936,42 @@ VISTAS.auditoria = async (el, p, vigente) => {
   // ---- Eventos
   el.onclick = async e => {
     if (!a) return;
-    if (e.target.id === "audVolver") { clearTimeout(tGuardar); if (a.estado !== "CERRADA" && estadoG === "Guardando…") guardar(true); return inicio(); }
+    if (e.target.id === "audVolver") { clearTimeout(tGuardar); if (abierta() && (sucio.size || quitados.size)) guardar(true); return inicio(); }
     if (e.target.id === "audInf") return informe();
     if (e.target.id === "audMod") return agregarModulo();
+    if (e.target.id === "audCan") {
+      if (!(await confirmar("¿Cancelar esta auditoría?", "Deja de estar abierta para todos y queda en el historial como cancelada. No se puede deshacer.", "Cancelar auditoría", true))) return;
+      if (!a.id) { ls.del("audBorrador"); toast("Auditoría cancelada", "ok"); return inicio(); }
+      try { clearTimeout(tGuardar); await api("webAuditoriaEstado", a.id, "cancelar", null); ls.del("audBorrador"); toast("Auditoría cancelada", "ok"); inicio(); }
+      catch (er) { toast(er.red || er.tarde ? "Se necesita internet para cancelar la auditoría." : er.message, "bad", 6000); }
+      return;
+    }
     const ad = e.target.closest("[data-add]"); if (ad) return agregar(ad.dataset.add);
     const b = e.target.closest("[data-a]"); if (!b) return;
     const l = linea(b.closest("[data-k]").dataset.k); if (!l) return;
     const ac = b.dataset.a;
-    if (ac === "igual") { l.fv = l.sv; l.no = false; refrescar(l.k); guardar(); return sigFrente(l.k); }
+    if (ac === "ed") { l._ed = !l._ed; return refrescar(l.k); }
+    if (ac === "quitar") { if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que se agregó a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); sucio.delete(l.k); quitados.add(l.k); pintar(); return guardar(); }
+    if (ac === "igual") { l.fv = l.sv; l.no = false; marcar(l); refrescar(l.k); guardar(); return sigFrente(l.k); }
     else if (ac === "no") { l.no = true; }
     else if (ac === "si") { l.no = false; }
-    else if (ac === "ed") { l._ed = !l._ed; return refrescar(l.k); }
     else if (ac === "orig") { l.sv = l.sv0; }
-    else if (ac === "quitar") { if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que agregaste a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); pintar(); return guardar(); }
-    refrescar(l.k); guardar();
+    marcar(l); refrescar(l.k); guardar();
   };
   el.onchange = e => {
     if (!a) return;
     if (e.target.id === "audSP") { soloPend = e.target.checked; return pintar(); }
     const f = e.target.dataset && e.target.dataset.f; if (!f) return;
     const l = linea(e.target.closest("[data-k]").dataset.k); if (!l) return;
-    l[f] = e.target.value;
+    l[f] = e.target.value; marcar(l);
     if (f === "nota") return guardar();
     // Al poner la fecha encontrada, si las estibas están vacías se asume lo del aplicativo
     refrescar(l.k); guardar();
     // Después de la fecha al frente, el cursor pasa a la siguiente línea sin revisar
     if (f === "fv" && l.fv) sigFrente(l.k);
   };
-  el.oninput = e => { if (a && e.target.dataset && e.target.dataset.f === "nota") { const l = linea(e.target.closest("[data-k]").dataset.k); if (l) { l.nota = e.target.value; guardar(); } } };
-  if (p && p.id) { try { const x = await api("webAuditoria", Number(p.id)); return abrirAud(x, x.estado === "CERRADA"); } catch (e) {} }
+  el.oninput = e => { if (a && e.target.dataset && e.target.dataset.f === "nota") { const l = linea(e.target.closest("[data-k]").dataset.k); if (l) { l.nota = e.target.value; marcar(l); guardar(); } } };
+  if (p && p.id) { try { const x = await api("webAuditoria", Number(p.id)); return abrirAud(x, x.estado !== "ABIERTA"); } catch (e) {} }
   inicio();
 };
 VISTAS.canalfecha = async (el, p, vigente) => {

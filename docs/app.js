@@ -51,6 +51,7 @@ const NAV = [
     { id: "candados", ic: "🔒", t: "Candados" },
     { id: "prioridades", ic: "🚨", t: "Prioridades" },
     { id: "tpc", ic: "🏷️", t: "Tapacódigos" },
+    { id: "auditoria", ic: "🧾", t: "Auditoría bodega", web: true },
     { id: "malubicados", ic: "⚠️", t: "Mal ubicados" },
     { id: "infiltrados", ic: "👻", t: "Infiltrados" } ] },
   { g: "Gestión", items: [
@@ -124,8 +125,15 @@ function rolAlcanza(id, rol) { const [g, i] = itemNav(id); if (!i) return true; 
 const OPM_VISTAS = new Set(["prioridades", "tpc", "reempaque"]);
 const vistaDefecto = (id, rol) => ROLES_VERIF.has(rol) ? (VERIF_VISTAS.has(id) || (rol === "opm" && OPM_VISTAS.has(id))) : rolAlcanza(id, rol);
 const VISTAS_QUITADAS = new Set(["final", "consumo", "consumolista", "grupo", "retornables", "reempaque", "merma", "mezclados", "resumen", "organizar", "huecos", "vacios", "consolidar", "acomodar"]);
+// Modo «Equipo T1»: este computador o tablet queda solo para «Rótulos para T1», sin importar qué usuario esté
+// abierto (la marca vive en el equipo). La pone un administrador; para quitarla se pide nombre y PIN de un administrador.
+const esEquipoT1 = () => !!ls.getJ("equipoT1", null);
+// Rótulos bodega abierto por un rato (8 minutos) con el PIN de un rotador o un administrador
+const EQT1_MIN = 8;
+const bodegaAbierta = () => { const x = ls.getJ("equipoT1Abre", null); return !!(x && x.hasta > Date.now()); };
 function vistaPermitida(id, rol, cfg) {
   rol = rol || (S.usuario && S.usuario.rol); if (!rol) return false;
+  if (esEquipoT1()) return id === "rotentrada" || (id === "rotulos" && bodegaAbierta());
   // Las secciones que viven solo en Supabase (p. ej. Tareas) no salen en la versión de Apps Script
   // Secciones que se quitaron del menú (entrega final, consumo, merma…): ya no se abren aunque quede un enlace viejo
   if (VISTAS_QUITADAS.has(id)) return false;
@@ -815,10 +823,95 @@ function pintarNav() {
   // El usuario va de primero en el menú (arriba ocupaba espacio y descuadraba la barra)
   const usu = S.usuario ? `<a href="#" class="nav-user" data-usuario><span class="ic">👤</span><span class="nav-t"><b>${h(S.usuario.nombre)}</b> <span class="small muted">· ${h(rolTxt(S.usuario.rol))}</span></span></a>` : "";
   $("#nav").innerHTML = usu + NAV.map(g => [g, g.items.filter(i => ver(g, i))]).filter(([g, it]) => it.length).map(([g, it]) => g.g ? grupo(g, it) : it.map(link).join("")).join("") +
-    grupo({ g: "Pantalla" }, []).replace(`<div class="nav-gi"></div>`, `<div class="nav-gi"><a href="#" data-tema-tog><span class="ic">🎨</span>Cambiar colores (oscuro / claro)</a><a href="#" data-vista-tog class="solo-escritorio"><span class="ic">▤</span><span class="txt">${document.documentElement.dataset.vista === "lista" ? "Ver tarjetas una al lado de otra" : "Ver tarjetas en lista"}</span></a></div>`);
+    grupo({ g: "Pantalla" }, []).replace(`<div class="nav-gi"></div>`, `<div class="nav-gi"><a href="#" data-tema-tog><span class="ic">🎨</span>Cambiar colores (oscuro / claro)</a><a href="#" data-vista-tog class="solo-escritorio"><span class="ic">▤</span><span class="txt">${document.documentElement.dataset.vista === "lista" ? "Ver tarjetas una al lado de otra" : "Ver tarjetas en lista"}</span></a>${esEquipoT1() ? `<a href="#" data-eqt1="off"><span class="ic">🔓</span>Desmarcar equipo (volver a lo normal)</a>` : S.usuario && S.usuario.rol === "administrador" ? `<a href="#" data-eqt1="on"><span class="ic">🔒</span>Marcar este equipo como Equipo T1</a>` : ""}</div>`);
   pintarBarraAbajo();
   $$("#bottombar button").forEach(b => b.classList.toggle("on", b.dataset.v === S.vista));
+  pintarEquipoT1();
 }
+function pintarEquipoT1() {
+  const on = esEquipoT1();
+  document.documentElement.classList.toggle("equipo-t1", on);
+  let b = $("#eqT1Bar");
+  if (!b) { b = document.createElement("div"); b.id = "eqT1Bar"; b.className = "eqt1-bar"; const v = $("#view"); v.parentNode.insertBefore(b, v); }
+  const eq = on ? ls.getJ("equipoT1", {}) : {}, ab = on && bodegaAbierta() ? ls.getJ("equipoT1Abre", {}) : null;
+  b.classList.toggle("eqt1-ab", !!ab);
+  b.innerHTML = !on ? "" : ab
+    ? `<span>🔓 <b>RÓTULOS BODEGA ABIERTO</b> por ${h(ab.por)} · se cierra solo en <b id="eqT1Rel"></b></span><span class="eqt1-acc"><button type="button" data-eqt1="bodega">Ir a Rótulos bodega</button><button type="button" data-eqt1="cerrar">Cerrar ya</button></span>`
+    : `<span>🔒 <b>EQUIPO T1</b> · en este equipo solo se hacen Rótulos para T1${eq.equipo ? ` (${h(eq.equipo)})` : ""}</span><span class="eqt1-acc"><button type="button" data-eqt1="abrir">🔓 Abrir Rótulos bodega (${EQT1_MIN} min)</button><button type="button" data-eqt1="off">Desmarcar equipo</button></span>`;
+  b.classList.toggle("hidden", !on);
+  relojEquipoT1();
+}
+// Cuenta regresiva de Rótulos bodega abierto; al terminar, el equipo vuelve solo a Rótulos para T1
+function relojEquipoT1() {
+  clearInterval(S.eqT1Reloj);
+  if (!esEquipoT1() || !ls.getJ("equipoT1Abre", null)) return;
+  const tic = () => {
+    const x = ls.getJ("equipoT1Abre", null), r = x ? x.hasta - Date.now() : 0;
+    if (r <= 0) {
+      clearInterval(S.eqT1Reloj); ls.del("equipoT1Abre");
+      toast("Se cerró Rótulos bodega: el equipo volvió a Rótulos para T1", "", 4000);
+      if (S.vista !== "rotentrada") ir("rotentrada"); else pintarNav();
+      return;
+    }
+    const e = $("#eqT1Rel"); if (e) e.textContent = `${Math.floor(r / 60000)}:${String(Math.floor(r / 1000) % 60).padStart(2, "0")}`;
+  };
+  tic(); S.eqT1Reloj = setInterval(tic, 1000);
+}
+async function activarEquipoT1() {
+  const c = abrirModal(`<h3>🔒 Marcar como Equipo T1</h3>
+    <p>En <b>este</b> computador o tablet solo se verá <b>Rótulos para T1</b>, sin importar qué usuario quede abierto (también un rotador o un administrador). Así nadie imprime por error en Rótulos bodega desde T1.</p>
+    <p class="small muted">Se queda guardado en este equipo (también sin internet y aunque cierren sesión). Para quitarlo se pide el nombre y el PIN de un administrador.</p>
+    <label class="field"><span>Nombre del equipo (opcional)</span><input type="text" id="eqN" maxlength="60" placeholder="Ej: Tablet T1 portería"></label>
+    <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="eqOk">Marcar este equipo</button></div>`);
+  $("#eqOk", c).onclick = async () => {
+    const b = $("#eqOk", c), equipo = $("#eqN", c).value.trim(); ocupado(b, true);
+    try {
+      const r = await api("webEquipoT1", "activar", equipo, "", "");
+      if (!r || !r.ok) { ocupado(b, false); toast((r && r.error) || "No se pudo.", "bad", 6000); return; }
+      ls.setJ("equipoT1", { equipo, por: r.admin, en: new Date().toISOString() });
+      ocupado(b, false); cerrarModal(true); toast("Listo: este equipo quedó como Equipo T1", "ok", 3500); ir("rotentrada");
+    } catch (e) { ocupado(b, false); toast(e.red || e.tarde ? "Se necesita internet para marcar el equipo." : e.message, "bad", 6000); }
+  };
+}
+function quitarEquipoT1() { pinEquipoT1("quitar"); }
+function pinEquipoT1(accion) {
+  const eq = ls.getJ("equipoT1", {}), abre = accion === "abrir";
+  const pinPie = `
+    <label class="field"><span>PIN</span><input type="password" id="eqP" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+    <div class="note bad small hidden" id="eqE"></div>
+    <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="eqOk">${abre ? `Abrir ${EQT1_MIN} minutos` : "Desmarcar equipo"}</button></div>`;
+  const c = abrirModal(abre ? `<h3>🔓 Abrir Rótulos bodega (${EQT1_MIN} minutos)</h3>
+    <p class="small muted">Para reimprimir un rótulo de una entrada de T1 no hace falta: usa <b>🔁 REIMPRIMIR</b> en Rótulos para T1. Esto es para otros rótulos de bodega. Un <b>rotador o un administrador</b> escribe su nombre y su PIN; a los ${EQT1_MIN} minutos el equipo vuelve solo a Rótulos para T1.</p>
+    <label class="field"><span>Rotador o administrador</span><input type="text" id="eqA" maxlength="60" autocomplete="off" placeholder="Nombre"></label>${pinPie}`
+    : `<h3>🔓 Desmarcar equipo (volver a lo normal)</h3>
+    <p class="small muted">Este equipo vuelve a mostrar todas las secciones, como antes. Un <b>administrador</b> escribe su nombre y su PIN.${eq.por ? ` Lo marcó ${h(eq.por)}.` : ""}</p>
+    <label class="field"><span>Administrador</span><input type="text" id="eqA" maxlength="60" autocomplete="off" placeholder="Nombre"></label>${pinPie}`);
+  setTimeout(() => $("#eqA", c).focus(), 60);
+  const ok = async () => {
+    const b = $("#eqOk", c), n = $("#eqA", c).value.trim(), pin = $("#eqP", c).value.trim(), er = $("#eqE", c);
+    if (!n || !pin) { er.textContent = "Escribe el nombre y el PIN."; er.classList.remove("hidden"); return; }
+    ocupado(b, true);
+    try {
+      const r = await api("webEquipoT1", accion, eq.equipo || "", n, pin);
+      ocupado(b, false);
+      if (!r || !r.ok) { er.textContent = (r && r.error) || "No se pudo."; er.classList.remove("hidden"); $("#eqP", c).value = ""; $("#eqP", c).focus(); return; }
+      cerrarModal(true);
+      if (abre) { ls.setJ("equipoT1Abre", { hasta: Date.now() + EQT1_MIN * 60000, por: r.admin }); toast(`Rótulos bodega abierto ${EQT1_MIN} minutos (${r.admin})`, "ok", 3500); ir("rotulos"); }
+      else { ls.del("equipoT1"); ls.del("equipoT1Abre"); toast(`Equipo desmarcado: vuelve a lo normal (${r.admin})`, "ok", 3500); ir(primeraVista()); }
+    } catch (e) { ocupado(b, false); er.textContent = e.red || e.tarde ? "Se necesita internet para esto." : e.message; er.classList.remove("hidden"); }
+  };
+  $("#eqOk", c).onclick = ok; $("#eqP", c).addEventListener("keydown", e => { if (e.key === "Enter") ok(); });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-eqt1]"); if (!b) return; e.preventDefault();
+  if (typeof menuAbierto === "function" && menuAbierto()) abrirMenu(false);
+  const a = b.dataset.eqt1;
+  if (a === "on") activarEquipoT1();
+  else if (a === "abrir") pinEquipoT1("abrir");
+  else if (a === "bodega") ir("rotulos");
+  else if (a === "cerrar") { ls.del("equipoT1Abre"); toast("Rótulos bodega cerrado", "", 2500); ir("rotentrada"); }
+  else quitarEquipoT1();
+});
 const BARRA_ABAJO = [["inicio", "🏠", "Inicio"], ["validacion", "📝", "Validación"], ["entrega", "📋", "Entrega"], ["stock", "📡", "Stock"]];
 const BARRA_VERIF = [["repvacio", "⬜", "Vacío"], ["repconflicto", "⚠️", "Conflicto"], ["repgen", "📣", "Reportes"], ["stock", "📡", "Stock"]];
 const BARRA_OPM = [["stock", "📡", "Stock"], ["producto", "🔍", "Producto"], ["modulo", "📍", "Módulo"], ["repvacio", "⬜", "Vacío"]];
@@ -4666,6 +4759,61 @@ function recordarCodVerif(id, cod) { if (!id || !cod) return; const m = ls.getJ(
 // Placa como se guarda: solo letras y números, en mayúscula
 const placaN = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 const placaOk = x => /^[A-Z0-9]{5,7}$/.test(x) && /[A-Z]/.test(x) && /[0-9]/.test(x);
+// Reimprimir rótulos de una entrada de T1 de las últimas 24 horas: salen iguales (placa, código del verificador,
+// conteo 7/35…) con la hora de la reimpresión. No registra otra entrada; queda anotado quién reimprimió.
+const rangoRotulos = (txt, n) => {
+  const out = new Set();
+  String(txt || "").split(/[,;\s]+/).filter(Boolean).forEach(p => {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(p); if (!m) return;
+    let a = +m[1], b = m[2] ? +m[2] : a; if (a > b) [a, b] = [b, a];
+    for (let k = Math.max(1, a); k <= Math.min(n, b); k++) out.add(k);
+  });
+  return [...out].sort((x, y) => x - y);
+};
+async function reimprimirT1() {
+  const c = abrirModal(`<h3>🔁 Reimprimir rótulos de T1</h3><p class="small muted">Entradas de las últimas 24 horas. Escoge la del rótulo malo: sale igual, con la hora de la reimpresión, y <b>no se registra otra entrada</b>.</p><div id="riL">${loader()}</div>
+    <div class="modal-actions"><button class="btn" data-x>Cerrar</button></div>`, { wide: true });
+  let lista;
+  try { lista = await api("webEntradasReimprimir"); }
+  catch (e) { $("#riL", c).innerHTML = `<div class="note bad small">${e.red || e.tarde ? "Sin internet: para reimprimir se necesita conexión (la lista de entradas está en el servidor)." : h(e.message)}</div>`; return; }
+  if (!$("#riL", c)) return;
+  const hora = iso => { try { return new Date(iso).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s+/g, " "); } catch (e) { return ""; } };
+  const pintarL = q => {
+    const k = norm(q || "");
+    const l = (lista || []).filter(x => !k || norm(`${x.sku} ${x.prod} ${x.placa}`).includes(k));
+    $("#riR", c).innerHTML = l.length ? l.map(x => `<button type="button" class="ri-i" data-ri="${x.id}"><b>${h(x.sku)} · ${h(trjMay(x.prod))}</b>
+      <span class="small">VENCE ${h(trjDmy(x.vence))} · ${fm(x.est)} ${x.est === 1 ? "ESTIBA" : "ESTIBAS"}${x.placa ? ` · PLACA ${h(x.placa)}` : ""}</span>
+      <span class="small muted">${h(hora(x.en))} · ${h(x.por)}${x.reimp ? ` · reimpreso ${x.reimp} ${x.reimp === 1 ? "vez" : "veces"}` : ""}</span></button>`).join("")
+      : `<div class="small muted">${(lista || []).length ? "Ninguna coincide." : "No hay entradas en las últimas 24 horas."}</div>`;
+  };
+  $("#riL", c).innerHTML = `<input type="search" id="riQ" placeholder="Buscar por SKU, nombre o placa…" autocomplete="off"><div class="ri-l" id="riR"></div>`;
+  pintarL(""); $("#riQ", c).oninput = e => pintarL(e.target.value);
+  $("#riR", c).onclick = e => {
+    const b = e.target.closest("[data-ri]"); if (!b) return;
+    const x = lista.find(y => String(y.id) === b.dataset.ri); if (!x) return;
+    const n = Math.max(1, Math.min(200, Number(x.est) || 1));
+    const c2 = abrirModal(`<h3>🔁 ${h(x.sku)} · ${h(trjMay(x.prod))}</h3><p class="small muted">Vence ${h(trjDmy(x.vence))} · ${fm(n)} ${n === 1 ? "estiba" : "estibas"}${x.placa ? ` · placa ${h(x.placa)}` : ""}. ¿Cuáles rótulos salen otra vez?</p>
+      <div class="seg seg-sm" id="riM"><button type="button" data-m="uno" class="on">Algunos</button><button type="button" data-m="todos">Todos (1 a ${n})</button></div>
+      <label class="field" id="riCw"><span>Números de rótulo (el de abajo a la derecha: 7/${n} es el 7)</span><input type="text" id="riC" inputmode="numeric" autocomplete="off" placeholder="Ej: 7 · o 3, 7-9"></label>
+      <div class="note bad small hidden" id="riE"></div>
+      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn trj-b-imp" id="riOk">REIMPRIMIR</button></div>`);
+    let modo = "uno";
+    $("#riM", c2).onclick = e2 => { const bb = e2.target.closest("[data-m]"); if (!bb) return; modo = bb.dataset.m; $$("#riM button", c2).forEach(z => z.classList.toggle("on", z === bb)); $("#riCw", c2).classList.toggle("hidden", modo === "todos"); };
+    setTimeout(() => { const i = $("#riC", c2); if (i) i.focus(); }, 80);
+    $("#riOk", c2).onclick = () => {
+      const cuales = modo === "todos" ? Array.from({ length: n }, (_, k) => k + 1) : rangoRotulos($("#riC", c2).value, n);
+      if (!cuales.length) { const er = $("#riE", c2); er.textContent = `Escribe el número del rótulo (de 1 a ${n}).`; er.classList.remove("hidden"); return; }
+      const se = rtuSello(), cpe = x.cpe === null || x.cpe === undefined ? "" : String(x.cpe);
+      const base = { prod: trjMay(x.prod), sku: x.sku, etq: "ESTIBA #", val: 1, cpe, est: 1, total: cpe, ancho: 1, alto: 1, largo: 1,
+        fEnv: x.env || "", lblRec: "FECHA DE RECIBO", fRec: x.rec || "", fLim: x.lim || "", fVen: x.vence, verif: "", rotad: "", chk: "ver" };
+      cerrarModal(true);
+      trjImprimir(cuales.map(k => marcaHtml(Object.assign({}, base, { pie: { placa: x.placa || "", impreso: se, verif: x.verif || "" }, cont: `${k}/${n}` }))), "portrait", se);
+      const txt = modo === "todos" ? `todos (1-${n})` : cuales.join(", ");
+      api("webEntradaReimpresion", x.id, txt).catch(() => {});
+      toast(`Reimprimiendo ${cuales.length === 1 ? `el rótulo ${cuales[0]}/${n}` : `${cuales.length} rótulos`}`, "ok", 3000);
+    };
+  };
+}
 VISTAS.rotulos = (el, p, vigente) => vistaRotulos(el, p, vigente, false);
 VISTAS.rotentrada = (el, p, vigente) => vistaRotulos(el, p, vigente, true);
 async function vistaRotulos(el, p, vigente, entrada) {
@@ -4686,7 +4834,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Visibles: producto, vencimiento, cajas por estiba y copias (en T1 una copia = una estiba). Lo demás va en «CAMBIAR DATOS AUTOMÁTICOS»
   const USUARIO = CAMPOS.filter(f => f.user || f.vis), AUTOS = CAMPOS.filter(f => !f.user && !f.vis);
   el.innerHTML = (entrada
-    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) (o «GUARDAR Y REGISTRAR» para imprimirlos después desde la lista, junto con otros) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Para solo reimprimir un rótulo usa «Rótulos bodega» (sale con el chulito en Rotador).")
+    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) (o «GUARDAR Y REGISTRAR» para imprimirlos después desde la lista, junto con otros) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Si un rótulo salió malo o borroso, usa «🔁 REIMPRIMIR»: sale igual y no registra otra entrada. En un equipo marcado como «Equipo T1» solo se ve esta sección; Rótulos bodega se abre 8 minutos con el PIN de un rotador o un administrador.")
     : cab("RÓTULOS BODEGA", "Para imprimir o reimprimir rótulos (no registra entradas ni lleva nombre): escoge el producto, la fecha de vencimiento y las copias (obligatorio). Las cajas por estiba salen de la hoja Sku y se pueden cambiar ahí mismo; las fechas se calculan solas (envasado = vencimiento menos la vida útil, recibo = hoy); si quieres cambiar alguna, toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca este rótulo ya; GUARDAR lo deja en tu lista para generar al final un solo PDF con todos (hoja carta vertical).")) +
     `<div class="trj-wrap trj-v"><div class="card trj-form">
       <div class="trj-f trj-in">${campoAuto("rtPr", "NOMBRE O SKU", c0 ? `${c0.sku} · ${c0.prod}` : "")}</div>
@@ -4702,20 +4850,24 @@ async function vistaRotulos(el, p, vigente, entrada) {
           <label class="field trj-f trj-in"><span>VERIFICADOR</span><span class="rt-sel"><select id="rtVf"><option value="">CARGANDO…</option></select></span><small class="trj-h" id="rtVfH"></small></label></div>
         <button type="button" class="rt-vf-add" id="rtVfAdd">＋ ¿NO ESTÁ EL VERIFICADOR? AGRÉGALO</button>
         <div class="rt-vh small" id="rtVh"></div></div>
-      <div class="rt-chk" id="rtChk" aria-live="polite"></div>
       <div class="rt-falta hidden" id="rtFalta" role="alert"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
+      <button type="button" class="rt-reimp" id="rtReimp">🔁 REIMPRIMIR UN RÓTULO MALO O BORROSO <small>(sin registrar otra entrada)</small></button>
       <div class="trj-cola" id="rtCola"></div>`
       : `<div class="rt-falta hidden" id="rtFalta" role="alert"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`}
     </div><div class="trj-prev-w"><div class="trj-prev" id="rtPrev"></div></div></div>`;
   let a = null, tPrev = 0;
-  // Lo que falta para imprimir: recuadro rojo con letra negra junto a los botones (se quita al escribir)
+  // Lo que falta para imprimir: cuadro de diálogo con lo que falta y botón «Aceptar» (después lleva al primer campo)
   const falta = (msg, foco) => {
-    const b = $("#rtFalta", el); b.textContent = "⚠️ " + msg; b.classList.remove("hidden");
-    clearTimeout(b._t); b._t = setTimeout(() => b.classList.add("hidden"), 10000);
-    if (foco) foco.focus();
+    const lista = Array.isArray(msg) ? msg : [[msg, foco]];
+    const c = abrirModal(`<div class="rt-dlg"><h3>⚠️ ${lista.length === 1 ? "Falta un dato" : `Faltan ${lista.length} datos`} para imprimir</h3>
+      ${lista.length === 1 ? `<p>${h(lista[0][0])}</p>` : `<ul>${lista.map(x => `<li>${h(x[0])}</li>`).join("")}</ul>`}
+      <div class="modal-actions"><button class="btn primary" id="rtDlgOk">Aceptar</button></div></div>`);
+    const f = lista[0][1];
+    $("#rtDlgOk", c).onclick = () => { cerrarModal(true); if (f) { f.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => f.focus(), 300); } };
+    setTimeout(() => { const b = $("#rtDlgOk", c); if (b) b.focus(); }, 60);
   };
   el.addEventListener("input", () => { const b = $("#rtFalta", el); if (b) b.classList.add("hidden"); });
   el.addEventListener("change", e => { const b = $("#rtFalta", el); if (b && e.target.tagName === "SELECT") b.classList.add("hidden"); });
@@ -4786,25 +4938,6 @@ async function vistaRotulos(el, p, vigente, entrada) {
       $("#rtVeh", el).classList.toggle("rt-veh-on", !!(placaOk(x) && (vf.value || !(S.verifs || []).length)));
       pintarChk();
     };
-    // Lo que falta para imprimir, siempre a la vista (cada punto lleva al campo)
-    pintarChk = () => {
-      const b = $("#rtChk", el); if (!b) return;
-      const vh = rteVh(), x = placaN(vh.placa), fl = [];
-      if (!a || !a.c) fl.push(["PRODUCTO", "rtPr"]);
-      if (!t.vence) fl.push(["FECHA DE VENCIMIENTO", "rtV"]);
-      if (!numN()) fl.push(["COPIAS (UNA POR ESTIBA)", "rtN"]);
-      if (!placaOk(x)) fl.push([x ? "PLACA VÁLIDA (EJ: ABC123)" : "PLACA DEL VEHÍCULO", "rtPl"]);
-      if ((S.verifs || []).length && !vh.verif) fl.push(["VERIFICADOR", "rtVf"]);
-      b.className = "rt-chk " + (fl.length ? "rt-chk-no" : "rt-chk-si");
-      b.innerHTML = fl.length ? `<div class="rt-chk-t">⚠️ ${fl.length === 1 ? "FALTA 1 DATO" : `FALTAN ${fl.length} DATOS`} PARA IMPRIMIR</div><div class="rt-chk-l">${fl.map(([t2, id]) => `<button type="button" data-ir="${id}">${t2}</button>`).join("")}</div>`
-        : `<div class="rt-chk-t">✓ TODO LISTO: YA PUEDES IMPRIMIR</div>`;
-    };
-    $("#rtChk", el).onclick = e => {
-      const b = e.target.closest("[data-ir]"); if (!b) return;
-      let f = $("#" + b.dataset.ir, el); if (!f) return;
-      if (b.dataset.ir === "rtV") f = f.parentNode.querySelector(".fecha-txt") || f;
-      f.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => f.focus(), 250);
-    };
     pl.addEventListener("input", () => { rteVhPoner({ placa: pl.value }); avisoPlaca(); clearTimeout(tPrev); tPrev = setTimeout(previa, 150); });
     pl.addEventListener("blur", () => { const x = placaN(pl.value); if (x) { pl.value = x; rteVhPoner({ placa: x }); } avisoPlaca(); });
     $("#rtVhX", el).onclick = () => {
@@ -4856,13 +4989,14 @@ async function vistaRotulos(el, p, vigente, entrada) {
     avisoPlaca();
     // Imprimir y registrar, o guardar y registrar (la entrada queda registrada ya; los rótulos salen después desde la lista)
     const registrar = async guardar => {
-      if (!a.c) { if (!guardar) return enBlanco(); falta("Escoge el producto.", $("#rtPr", el)); return; }
-      if (!t.vence) { falta("Escribe la fecha de vencimiento.", $("#rtV", el).parentNode.querySelector(".fecha-txt") || $("#rtV", el)); return; }
-      const n = numN();
-      if (!n) { falta("Escribe cuántas copias (una por estiba).", $("#rtN", el)); return; }
-      const vh = rteVh(), placa = placaN(vh.placa);
-      if (!placaOk(placa)) { falta(placa ? "Revisa la placa del vehículo (ej: ABC123)." : "Escribe la placa del vehículo (ej: ABC123).", pl); return; }
-      if ((S.verifs || []).length && !vh.verif) { falta("Escoge el verificador.", vf); return; }
+      if (!a.c && !guardar) return enBlanco();
+      const n = numN(), vh = rteVh(), placa = placaN(vh.placa), fl = [];
+      if (!a.c) fl.push(["Escoge el producto.", $("#rtPr", el)]);
+      if (!t.vence) fl.push(["Escribe la fecha de vencimiento.", $("#rtV", el).parentNode.querySelector(".fecha-txt") || $("#rtV", el)]);
+      if (!n) fl.push(["Escribe cuántas copias (una por estiba).", $("#rtN", el)]);
+      if (!placaOk(placa)) fl.push([placa ? "Revisa la placa del vehículo (ej: ABC123)." : "Escribe la placa del vehículo (ej: ABC123).", pl]);
+      if ((S.verifs || []).length && !vh.verif) fl.push(["Escoge el verificador.", vf]);
+      if (fl.length) { falta(fl); return; }
       const cp = trjNum(a.cpe);
       // cpeSku: las cajas por estiba de la hoja Sku (si el rótulo trae otras, la entrada sale con estibado distinto)
       // cliente: código único de esta entrada (si se corta la conexión y se sube otra vez, no queda doble)
@@ -4911,6 +5045,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
       }
       hacer(r && r.verif, true);
     };
+    $("#rtReimp", el).onclick = () => reimprimirT1();
     $("#rtImp", el).onclick = () => registrar(false);
     $("#rtOk", el).onclick = () => registrar(true);
     // Guardar en la lista: los datos del rótulo con la placa y el código del verificador; la hora de impresión se pone al imprimir
@@ -5398,6 +5533,304 @@ function tapadoEn(lote) {
   const antes = otros.filter(i => i.carga && lote.carga && i.carga < lote.carga && (i.s === lote.s || MOD_MIXTOS.has(m)));
   return { mismos, ajenos, adelante: !despues.filter(i => i.s === lote.s || MOD_MIXTOS.has(m)).length, antes };
 }
+// ---------- Auditoría bodega ----------
+// Se escoge una zona (A, B, C…), Frecs lista sus módulos en orden (B1, B2… B10) con lo que dice el aplicativo y al
+// lado se anota lo que se encuentra al frente del módulo. Lo del aplicativo se puede corregir y se pueden agregar
+// productos que no están (cuando modulan y tapan con otra referencia). Al final da un informe con las diferencias y
+// los puntos críticos (módulos con varias fechas, la línea tapando una fecha más corta, vencidos…).
+// Se guarda sola en el servidor (y en el equipo si no hay internet) para seguirla después.
+const AUD_DIAS_CRIT = 30;
+const audZona = m => { const x = /^([A-Z]+)(\d+)$/.exec(String(m || "").toUpperCase()); return x ? x[1] : ""; };
+const audNum = m => { const x = /(\d+)$/.exec(String(m || "")); return x ? +x[1] : 0; };
+const audKey = () => Math.random().toString(36).slice(2, 9);
+const audDmy = v => v ? rotDmy(v) : "—";
+const audAhora = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+const audEst = v => v === "" || v === null || v === undefined ? null : Number(v);
+// Estado de una línea: pend (sin revisar), ok, fecha (fecha distinta), estibas, no (no está), extra (no está en el aplicativo)
+function audEstado(l) {
+  if (l.no) return "no";
+  if (!l.fv) return "pend";
+  if (l.extra) return "extra";
+  if (l.fv !== l.sv) return "fecha";
+  const fe = audEst(l.fe), se = audEst(l.se);
+  if (fe !== null && se !== null && fe !== se) return "estibas";
+  return "ok";
+}
+const AUD_EST_TXT = { pend: "Sin revisar", ok: "Coincide", fecha: "Fecha distinta", estibas: "Estibas distintas", no: "No está", extra: "No está en el aplicativo" };
+// Arma las líneas de una zona con lo que dice el aplicativo (un renglón por módulo + SKU + vencimiento)
+function audArmar(zona, desde, hasta) {
+  const g = new Map();
+  (S.inv || []).filter(i => i.fis && audZona(i.m) === zona).forEach(i => {
+    const n = audNum(i.m); if ((desde && n < desde) || (hasta && n > hasta)) return;
+    const k = `${String(i.m).toUpperCase()}|${i.s}|${i.v}`;
+    const x = g.get(k) || { k: audKey(), m: String(i.m).toUpperCase(), s: i.s, p: i.p, sv: i.v, se: 0, est: i.est || "", fv: "", fe: "", no: false, extra: false, nota: "" };
+    x.se += Number(i.e) || 0; if (i.est && i.est !== "DISPONIBLE") x.est = i.est; g.set(k, x);
+  });
+  const l = [...g.values()];
+  l.forEach(x => { x.se = Math.round(x.se * 100) / 100; x.sv0 = x.sv; x.se0 = x.se; });
+  return l.sort((a, b) => ordenMod(a.m, b.m) || String(a.sv).localeCompare(String(b.sv)) || String(a.s).localeCompare(String(b.s)));
+}
+// Análisis: diferencias por línea y puntos críticos por módulo
+function audAnalizar(a) {
+  const hoy = trjHoy(), L = a.lineas || [], mods = [...new Set(L.map(l => l.m))].sort(ordenMod);
+  const r = { mods: [], tot: L.length, rev: 0, ok: 0, fecha: 0, estibas: 0, no: 0, extra: 0, pend: 0, editadas: 0, crit: [], difs: [] };
+  mods.forEach(m => {
+    const ls_ = L.filter(l => l.m === m), cr = [];
+    ls_.forEach(l => {
+      const e = audEstado(l); r[e]++; if (e !== "pend") r.rev++;
+      if (!l.extra && (l.sv !== l.sv0 || audEst(l.se) !== audEst(l.se0))) r.editadas++;
+      if (e === "fecha" || e === "estibas" || e === "no" || e === "extra") r.difs.push({ l, e, dd: e === "fecha" && l.sv && l.fv ? rotDias(l.sv, l.fv) : null });
+      if (e === "fecha" && l.sv && l.fv > l.sv) cr.push({ t: "tapa", txt: `La línea tapa una fecha más corta: al frente ${audDmy(l.fv)}, en el aplicativo ${audDmy(l.sv)} (${trjMay(l.p)})` });
+      const fv = l.no ? "" : l.fv;
+      if (fv && rotDias(hoy, fv) < 0) cr.push({ t: "venc", txt: `Vencido: ${trjMay(l.p)} venció el ${audDmy(fv)}` });
+      else if (fv && rotDias(hoy, fv) <= AUD_DIAS_CRIT) cr.push({ t: "corta", txt: `Fecha corta: ${trjMay(l.p)} vence el ${audDmy(fv)} (${rotDias(hoy, fv)} días): carpa` });
+    });
+    // Fechas del módulo: lo encontrado y, si no se revisó, lo del aplicativo
+    const vis = ls_.filter(l => !l.no).map(l => l.fv || l.sv).filter(Boolean), fechas = [...new Set(vis)].sort();
+    const skus = [...new Set(ls_.filter(l => !l.no).map(l => l.s))];
+    if (fechas.length > 1) cr.unshift({ t: "varias", txt: `${fechas.length} fechas distintas en el módulo: ${fechas.map(audDmy).join(", ")}${skus.length > 1 ? ` (${skus.length} referencias${MOD_MIXTOS.has(m) ? ", módulo mixto" : ""})` : ""}` });
+    const pend = ls_.filter(l => audEstado(l) === "pend").length;
+    r.mods.push({ m, n: ls_.length, pend, cr });
+    cr.forEach(c => r.crit.push(Object.assign({ m }, c)));
+  });
+  r.modsRev = r.mods.filter(x => !x.pend).length;
+  r.pct = r.rev ? Math.round(r.ok / r.rev * 100) : 0;
+  return r;
+}
+function audTexto(a) {
+  const r = audAnalizar(a), f = [];
+  f.push(`🧾 AUDITORÍA BODEGA · ZONA ${a.zona}${a.rango ? ` (${a.rango})` : ""}`);
+  f.push(`${fechaCorta(a.creada_en || audAhora())} · ${a.creada_por || (S.usuario && S.usuario.nombre) || ""}${a.estado === "CERRADA" ? " · cerrada" : ""}`);
+  f.push(`Módulos revisados: ${r.modsRev}/${r.mods.length} · Líneas: ${r.rev}/${r.tot} · Coinciden: ${r.ok} (${r.pct}%)`);
+  f.push(`Fecha distinta: ${r.fecha} · Estibas distintas: ${r.estibas} · No está: ${r.no} · No está en el aplicativo: ${r.extra}`);
+  if (r.crit.length) { f.push("", "⚠️ PUNTOS CRÍTICOS"); r.crit.forEach(c => f.push(`• ${c.m}: ${c.txt}`)); }
+  if (r.difs.length) {
+    f.push("", "📋 DIFERENCIAS");
+    r.difs.forEach(({ l, e, dd }) => f.push(`• ${l.m} · ${l.s} ${trjMay(l.p)}: ${e === "no" ? `no está (aplicativo ${audDmy(l.sv)}, ${fm(l.se)} est.)` : e === "extra" ? `no está en el aplicativo (al frente ${audDmy(l.fv)}${audEst(l.fe) !== null ? `, ${fm(l.fe)} est.` : ""})` : e === "fecha" ? `aplicativo ${audDmy(l.sv)} · encontrado ${audDmy(l.fv)} (${dd > 0 ? "+" : ""}${dd} días)` : `estibas: aplicativo ${fm(l.se)} · encontrado ${fm(l.fe)}`}${l.nota ? ` · ${l.nota}` : ""}`));
+  }
+  if (r.pend) f.push("", `⏳ Sin revisar: ${r.pend} ${r.pend === 1 ? "línea" : "líneas"}`);
+  return f.join("\n");
+}
+// Informe (en pantalla y como imagen para WhatsApp)
+function audInformeHtml(a, img) {
+  const r = audAnalizar(a);
+  const k = (n, t, cls) => `<div class="aud-k ${cls || ""}"><b>${n}</b><span>${t}</span></div>`;
+  const dif = ({ l, e, dd }) => `<tr class="aud-t-${e}"><td><b>${h(l.m)}</b></td><td>${h(l.s)} · ${h(trjMay(l.p))}${l.nota ? `<div class="aud-nota">${h(l.nota)}</div>` : ""}</td>
+    <td>${l.extra ? "—" : `${audDmy(l.sv)}<br><small>${fm(l.se)} est.</small>`}</td><td>${l.no ? "NO ESTÁ" : `${audDmy(l.fv)}${audEst(l.fe) !== null ? `<br><small>${fm(l.fe)} est.</small>` : ""}`}</td>
+    <td>${e === "fecha" ? `${dd > 0 ? "+" : ""}${dd} d${dd > 0 ? "<br><small>tapa más corta</small>" : ""}` : h(AUD_EST_TXT[e])}</td></tr>`;
+  return `<div class="${img ? "rtc-hoja " : ""}aud-inf">
+    <div class="aud-inf-cab"><div><b>🧾 Auditoría bodega · Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</b>
+      <div class="small">${h(fechaCorta(a.creada_en || audAhora()))} · ${h(a.creada_por || (S.usuario && S.usuario.nombre) || "")}${a.estado === "CERRADA" ? ` · cerrada por ${h(a.cerrada_por || "")}` : ""}</div></div><span class="aud-logo">Frecs!</span></div>
+    <div class="aud-ks">${k(`${r.modsRev}/${r.mods.length}`, "módulos revisados")}${k(`${r.pct}%`, `coinciden (${r.ok} de ${r.rev})`, r.pct >= 90 ? "ok" : r.pct >= 70 ? "warn" : "mal")}${k(r.fecha, "fecha distinta", r.fecha ? "mal" : "")}${k(r.estibas, "estibas distintas", r.estibas ? "warn" : "")}${k(r.no, "no está", r.no ? "mal" : "")}${k(r.extra, "no está en el aplicativo", r.extra ? "warn" : "")}${k(r.crit.length, "puntos críticos", r.crit.length ? "mal" : "ok")}</div>
+    ${r.crit.length ? `<h4>⚠️ Puntos críticos</h4><div class="aud-crit">${r.mods.filter(x => x.cr.length).map(x => `<div class="aud-cm"><b>${h(x.m)}</b><ul>${x.cr.map(c => `<li class="aud-c-${c.t}">${h(c.txt)}</li>`).join("")}</ul></div>`).join("")}</div>` : `<p class="aud-bien">✓ Sin puntos críticos.</p>`}
+    ${r.difs.length ? `<h4>📋 Diferencias (${r.difs.length})</h4><div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Aplicativo</th><th>Encontrado</th><th>Diferencia</th></tr></thead><tbody>${r.difs.map(dif).join("")}</tbody></table></div>` : r.rev ? `<p class="aud-bien">✓ Todo lo revisado coincide con el aplicativo.</p>` : ""}
+    ${r.editadas ? `<p class="small">✎ ${r.editadas} ${r.editadas === 1 ? "dato del aplicativo se corrigió" : "datos del aplicativo se corrigieron"} a mano durante la auditoría.</p>` : ""}
+    ${r.pend ? `<p class="small">⏳ Sin revisar: ${r.pend} ${r.pend === 1 ? "línea" : "líneas"}.</p>` : ""}</div>`;
+}
+VISTAS.auditoria = async (el, p, vigente) => {
+  await Promise.all([cargarCat(), cargarInv()]);
+  if (!vigente()) return;
+  let lista = null, a = null, tGuardar = 0, guardando = false, estadoG = "", soloPend = false;
+  const bor = ls.getJ("audBorrador", null);
+  const zonas = () => { const z = {}; (S.inv || []).filter(i => i.fis).forEach(i => { const k = audZona(i.m); if (k) (z[k] = z[k] || new Set()).add(String(i.m).toUpperCase()); }); return Object.keys(z).sort(ordenMod).map(k => ({ z: k, n: z[k].size })); };
+  // ---- Inicio: auditorías abiertas, historial y empezar una nueva
+  const inicio = async () => {
+    a = null;
+    el.innerHTML = `<div class="sec-h"><h2>🧾 Auditoría bodega</h2></div>
+      <div class="card aud-nueva"><h3>Nueva auditoría</h3><p class="small muted">Escoge la zona. Frecs lista sus módulos en orden con lo que dice el aplicativo; al lado anotas lo que encuentras al frente del módulo.</p>
+        <div class="aud-zs">${zonas().map(x => `<button type="button" class="aud-z" data-z="${h(x.z)}"><b>${h(x.z)}</b><small>${x.n} ${x.n === 1 ? "módulo" : "módulos"}</small></button>`).join("")}</div>
+        <div class="aud-rango small"><span>Solo un tramo (opcional): del</span><input type="number" id="audD" min="1" inputmode="numeric" placeholder="1"><span>al</span><input type="number" id="audH" min="1" inputmode="numeric" placeholder="último"></div></div>
+      ${bor && !bor.id ? `<div class="card aud-bor"><b>📝 Auditoría sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
+      <div class="card"><h3>Auditorías</h3><div id="audL">${loader()}</div></div>`;
+    $("#audBor", el) && ($("#audBor", el).onclick = () => abrirAud(bor));
+    $$(".aud-z", el).forEach(b => b.onclick = () => nueva(b.dataset.z));
+    try { lista = await api("webAuditorias"); } catch (e) { if (vigente() && $("#audL", el)) $("#audL", el).innerHTML = `<div class="small muted">${e.red ? "Sin conexión: no se pudo traer el historial." : h(e.message)}</div>`; return; }
+    if (!vigente() || !$("#audL", el)) return;
+    $("#audL", el).innerHTML = lista.length ? lista.map(x => { const rs = x.resumen || {};
+      return `<button type="button" class="aud-it" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.estado === "ABIERTA" ? "🟡 abierta" : "✅ cerrada"}</b>
+        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.pct}% coinciden · ${rs.crit} críticos` : ""}</small></span></button>`; }).join("")
+      : `<div class="small muted">Todavía no hay auditorías.</div>`;
+    $("#audL", el).onclick = async e => {
+      const b = e.target.closest("[data-id]"); if (!b) return;
+      try { const x = await api("webAuditoria", Number(b.dataset.id)); abrirAud(x, x.estado === "CERRADA"); } catch (er) { toast(er.message, "bad", 5000); }
+    };
+  };
+  const nueva = z => {
+    const d = trjEnt($("#audD", el).value), hh = trjEnt($("#audH", el).value);
+    const ab = (lista || []).find(x => x.zona === z && x.estado === "ABIERTA" && (x.rango || "") === (d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : ""));
+    if (ab) {
+      const c = abrirModal(`<h3>Ya hay una auditoría abierta de la zona ${h(z)}</h3><p class="muted">La empezó ${h(ab.creada_por)} el ${h(fechaCorta(ab.creada_en))}${ab.resumen && ab.resumen.tot ? ` · lleva ${ab.resumen.rev}/${ab.resumen.tot} revisadas` : ""}.</p>
+        <div class="modal-actions"><button class="btn" id="anNueva">Empezar otra nueva</button><button class="btn primary" id="anSeguir">Seguir la abierta</button></div>`);
+      $("#anSeguir", c).onclick = () => { cerrarModal(true); api("webAuditoria", ab.id).then(x => abrirAud(x)).catch(er => toast(er.message, "bad")); };
+      $("#anNueva", c).onclick = () => { cerrarModal(true); empezar(z, d, hh); };
+      return;
+    }
+    empezar(z, d, hh);
+  };
+  const empezar = (z, d, hh) => {
+    const lineas = audArmar(z, d, hh);
+    if (!lineas.length) { toast(`La zona ${z} no tiene producto en el aplicativo${d || hh ? " en ese tramo" : ""}.`, "warn", 4000); return; }
+    abrirAud({ id: null, zona: z, rango: d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : "", estado: "ABIERTA", lineas, creada_por: S.usuario.nombre, creada_en: audAhora() });
+    guardar(true);
+  };
+  // ---- Guardar (solo, unos segundos después de cada cambio)
+  const marcarG = t => { estadoG = t; const e = $("#audG", el); if (e) e.textContent = t; };
+  const guardar = async ya => {
+    if (!a || a.estado === "CERRADA") return;
+    ls.setJ("audBorrador", a);
+    clearTimeout(tGuardar);
+    if (!ya) { marcarG("Guardando…"); tGuardar = setTimeout(() => guardar(true), 2500); return; }
+    if (guardando) { tGuardar = setTimeout(() => guardar(true), 1500); return; }
+    guardando = true;
+    const r = audAnalizar(a), resumen = { tot: r.tot, rev: r.rev, pct: r.pct, crit: r.crit.length, difs: r.difs.length };
+    try {
+      const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, resumen, false);
+      a.id = x.id; a.creada_en = x.creada_en || a.creada_en; ls.setJ("audBorrador", a);
+      marcarG(`✓ Guardado ${new Date().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`);
+    } catch (e) { marcarG(e.red || e.tarde ? "📴 Sin internet: guardado en este equipo" : "⚠️ " + e.message); }
+    finally { guardando = false; }
+  };
+  // ---- Pantalla de la auditoría
+  const lineaHtml = (l, cerr) => {
+    const e = audEstado(l), ed = !l.extra && (l.sv !== l.sv0 || audEst(l.se) !== audEst(l.se0));
+    return `<div class="aud-l aud-e-${e}" data-k="${l.k}">
+      <div class="aud-l-p"><b>${h(l.s)}</b> · ${h(trjMay(l.p || ""))}${l.est && l.est !== "DISPONIBLE" ? ` <span class="pill warn">${h(l.est)}</span>` : ""}<span class="aud-chip aud-c-${e}">${h(AUD_EST_TXT[e])}</span></div>
+      <div class="aud-l-g">
+        <div class="aud-sis"><div class="aud-lab">APLICATIVO${ed ? ` <span class="aud-ed">✎ corregido</span>` : ""}${!cerr && !l.extra ? ` <button type="button" class="aud-mini" data-a="ed">${l._ed ? "listo" : "✎"}</button>` : ""}</div>
+          ${l.extra ? `<div class="aud-v muted">No está en el aplicativo</div>` : l._ed && !cerr
+            ? `<label class="aud-f"><span>Vence</span><input type="date" data-f="sv" value="${h(l.sv || "")}"></label><label class="aud-f aud-fe"><span>Estibas</span><input type="number" min="0" step="any" inputmode="decimal" data-f="se" value="${audEst(l.se) === null ? "" : h(l.se)}"></label>${ed ? `<button type="button" class="aud-mini" data-a="orig">↺ como estaba</button>` : ""}`
+            : `<div class="aud-v"><b>${audDmy(l.sv)}</b> · ${fm(l.se)} est.</div>`}</div>
+        <div class="aud-fis"><div class="aud-lab">ENCONTRADO</div>
+          ${cerr ? `<div class="aud-v"><b>${l.no ? "NO ESTÁ" : audDmy(l.fv)}</b>${!l.no && audEst(l.fe) !== null ? ` · ${fm(l.fe)} est.` : ""}</div>`
+            : l.no ? `<div class="aud-v"><b>NO ESTÁ</b> <button type="button" class="aud-mini" data-a="si">deshacer</button></div>`
+            : `<label class="aud-f"><span>Vence</span><input type="date" data-f="fv" value="${h(l.fv || "")}"></label><label class="aud-f aud-fe"><span>Estibas</span><input type="number" min="0" step="any" inputmode="decimal" data-f="fe" value="${audEst(l.fe) === null ? "" : h(l.fe)}" placeholder="—"></label>`}</div></div>
+      ${cerr ? (l.nota ? `<div class="aud-nota">📝 ${h(l.nota)}</div>` : "") : `<div class="aud-l-acc">${!l.extra && !l.no ? `<button type="button" class="btn sm aud-ig" data-a="igual">= Igual al aplicativo</button><button type="button" class="btn sm" data-a="no">✗ No está</button>` : ""}
+        ${l.extra ? `<button type="button" class="btn sm" data-a="quitar">🗑 Quitar</button>` : ""}<input type="text" class="aud-nt" data-f="nota" maxlength="120" placeholder="Nota (opcional)" value="${h(l.nota || "")}"></div>`}
+    </div>`;
+  };
+  const modHtml = (m, cerr, an) => {
+    const ls_ = a.lineas.filter(l => l.m === m), x = an.mods.find(y => y.m === m) || { cr: [], pend: 0 };
+    if (soloPend && !x.pend && !cerr) return "";
+    return `<div class="card aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}"><div class="aud-m-cab"><b class="aud-m-n">${h(m)}</b><span class="small muted">${ls_.length} ${ls_.length === 1 ? "producto" : "productos"}${x.pend ? ` · ${x.pend} sin revisar` : " · revisado"}</span></div>
+      ${x.cr.length ? `<div class="aud-m-cr">${x.cr.map(c => `<div class="aud-c-${c.t}">⚠️ ${h(c.txt)}</div>`).join("")}</div>` : ""}
+      ${ls_.map(l => lineaHtml(l, cerr)).join("")}
+      ${cerr ? "" : `<button type="button" class="aud-add" data-add="${h(m)}">＋ Agregar otro producto en ${h(m)} (modularon o tapan con otra referencia)</button>`}</div>`;
+  };
+  const pintar = () => {
+    const cerr = a.estado === "CERRADA", an = audAnalizar(a), y = window.scrollY;
+    const mods = [...new Set(a.lineas.map(l => l.m))].sort(ordenMod);
+    el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
+      <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
+        <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · ${an.fecha + an.estibas + an.no + an.extra} diferencias · ${an.crit.length} críticos</span>
+        <span class="small muted" id="audG">${cerr ? `Cerrada por ${h(a.cerrada_por || "")}` : h(estadoG)}</span></div>
+        <div class="aud-bar-b">${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>`}
+          <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button>`}</div></div>
+      <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Nada que mostrar.</div>`}</div>`;
+    window.scrollTo(0, y);
+  };
+  const abrirAud = (x, verInf) => {
+    a = x; a.lineas = (a.lineas || []).map(l => Object.assign({ k: audKey() }, l));
+    estadoG = a.id ? "" : "Sin guardar todavía";
+    pintar(); if (verInf) informe();
+  };
+  const linea = k => a.lineas.find(l => l.k === k);
+  const refrescar = (k, todo) => {
+    if (todo) return pintar();
+    // Repinta solo el módulo de esa línea (para no perder el foco ni el scroll)
+    const l = linea(k); if (!l) return pintar();
+    const card = el.querySelector(`.aud-m[data-m="${CSS.escape(l.m)}"]`), an = audAnalizar(a);
+    if (!card || !card.isConnected) return pintar();
+    try { const t = document.createElement("div"); t.innerHTML = modHtml(l.m, false, an); if (t.firstElementChild) card.replaceWith(t.firstElementChild); else card.remove(); }
+    catch (e) { return pintar(); }
+    const bt = $(".aud-bar-t span", el), pr = $(".aud-prog i", el);
+    if (bt) bt.innerHTML = `<b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · ${an.fecha + an.estibas + an.no + an.extra} diferencias · ${an.crit.length} críticos`;
+    if (pr) pr.style.width = `${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%`;
+  };
+  const agregar = m => {
+    const c = abrirModal(`<h3>＋ Agregar producto en ${h(m)}</h3><p class="small muted">Para cuando modularon o tapan con otra referencia que no está en el aplicativo.</p>
+      <label class="field"><span>Producto (nombre o SKU)</span><input type="text" id="aaP" placeholder="Nombre o SKU"></label>
+      <label class="field"><span>Vencimiento que encontraste</span><input type="date" id="aaV"></label>
+      <label class="field"><span>Estibas (opcional)</span><input type="number" id="aaE" min="0" step="any" inputmode="decimal"></label>
+      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="aaOk">Agregar</button></div>`);
+    let cat = null;
+    autoSku($("#aaP", c), x => { cat = x; $("#aaP", c).value = `${x.sku} · ${trjMay(x.prod)}`; }, { max: 20 });
+    setTimeout(() => $("#aaP", c).focus(), 60);
+    $("#aaOk", c).onclick = () => {
+      if (!cat) { toast("Escoge el producto de la lista.", "warn"); return; }
+      const v = $("#aaV", c).value;
+      if (!v) { toast("Escribe el vencimiento que encontraste.", "warn"); return; }
+      a.lineas.push({ k: audKey(), m, s: cat.sku, p: cat.prod, sv: "", se: null, sv0: "", se0: null, est: "", fv: v, fe: $("#aaE", c).value, no: false, extra: true, nota: "" });
+      cerrarModal(true); pintar(); guardar();
+    };
+  };
+  const agregarModulo = () => {
+    const c = abrirModal(`<h3>＋ Módulo que no aparece</h3><p class="small muted">Módulos que en el aplicativo están vacíos pero tienen producto.</p>
+      <label class="field"><span>Módulo</span><input type="text" id="amM" maxlength="8" autocapitalize="characters" placeholder="${h(a.zona)}15"></label>
+      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="amOk">Seguir</button></div>`);
+    setTimeout(() => $("#amM", c).focus(), 60);
+    $("#amOk", c).onclick = () => {
+      const m = $("#amM", c).value.toUpperCase().replace(/\s+/g, "");
+      if (!/^[A-Z]+\d+$/.test(m)) { toast("Escribe el módulo, por ejemplo " + a.zona + "15.", "warn"); return; }
+      cerrarModal(true); setTimeout(() => agregar(m), 120);
+    };
+  };
+  const informe = () => {
+    const c = abrirModal(`${audInformeHtml(a)}
+      <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="aiCop">📋 Copiar texto</button><button class="btn" id="aiImg">📤 Imagen</button>${a.estado === "CERRADA" ? "" : `<button class="btn primary" id="aiFin">✅ Cerrar auditoría</button>`}</div>`, { wide: true });
+    $("#aiCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTexto(a)); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
+    $("#aiImg", c).onclick = async () => {
+      const b = $("#aiImg", c); ocupado(b, true);
+      try { const f = await rotImagenes([audInformeHtml(a, true)], [`Auditoria_${a.zona}_${trjHoy()}.png`]); ocupado(b, false); const r = await rotCompartir(f, `Auditoría bodega · zona ${a.zona}`); if (r === "descargado") toast("Imagen descargada", "ok"); }
+      catch (e) { ocupado(b, false); toast(e.message || "No se pudo crear la imagen.", "bad"); }
+    };
+    const fin = $("#aiFin", c);
+    if (fin) fin.onclick = async () => {
+      const an = audAnalizar(a);
+      if (an.pend) { cerrarModal(true); if (!(await confirmar("¿Cerrar la auditoría?", `Quedan ${an.pend} ${an.pend === 1 ? "línea" : "líneas"} sin revisar. Después de cerrarla ya no se puede editar.`, "Cerrar igual"))) return; }
+      else { cerrarModal(true); if (!(await confirmar("¿Cerrar la auditoría?", "Después de cerrarla ya no se puede editar; el informe queda guardado.", "Cerrar auditoría"))) return; }
+      const fin2 = fin; ocupado(fin2, true);
+      try {
+        const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, { tot: an.tot, rev: an.rev, pct: an.pct, crit: an.crit.length, difs: an.difs.length }, true);
+        a.id = x.id; a.estado = "CERRADA"; a.cerrada_por = S.usuario.nombre; ls.del("audBorrador");
+        toast("Auditoría cerrada", "ok"); pintar(); informe();
+      } catch (e) { toast(e.red || e.tarde ? "Se necesita internet para cerrar la auditoría." : e.message, "bad", 6000); }
+    };
+  };
+  // ---- Eventos
+  el.onclick = async e => {
+    if (!a) return;
+    if (e.target.id === "audVolver") { clearTimeout(tGuardar); if (a.estado !== "CERRADA" && estadoG === "Guardando…") guardar(true); return inicio(); }
+    if (e.target.id === "audInf") return informe();
+    if (e.target.id === "audMod") return agregarModulo();
+    const ad = e.target.closest("[data-add]"); if (ad) return agregar(ad.dataset.add);
+    const b = e.target.closest("[data-a]"); if (!b) return;
+    const l = linea(b.closest("[data-k]").dataset.k); if (!l) return;
+    const ac = b.dataset.a;
+    if (ac === "igual") { l.fv = l.sv; l.fe = l.se; l.no = false; }
+    else if (ac === "no") { l.no = true; }
+    else if (ac === "si") { l.no = false; }
+    else if (ac === "ed") { l._ed = !l._ed; return refrescar(l.k); }
+    else if (ac === "orig") { l.sv = l.sv0; l.se = l.se0; }
+    else if (ac === "quitar") { if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que agregaste a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); pintar(); return guardar(); }
+    refrescar(l.k); guardar();
+  };
+  el.onchange = e => {
+    if (!a) return;
+    if (e.target.id === "audSP") { soloPend = e.target.checked; return pintar(); }
+    const f = e.target.dataset && e.target.dataset.f; if (!f) return;
+    const l = linea(e.target.closest("[data-k]").dataset.k); if (!l) return;
+    l[f] = e.target.value;
+    if (f === "nota") return guardar();
+    // Al poner la fecha encontrada, si las estibas están vacías se asume lo del aplicativo
+    if (f === "fv" && l.fv && (l.fe === "" || l.fe === null || l.fe === undefined) && !l.extra) l.fe = l.se;
+    refrescar(l.k); guardar();
+    // Después de la fecha, el cursor pasa a las estibas de esa misma línea
+    if (f === "fv" && l.fv) { const i = el.querySelector(`.aud-l[data-k="${l.k}"] [data-f="fe"]`); if (i) setTimeout(() => { i.focus(); i.select(); }, 30); }
+  };
+  el.oninput = e => { if (a && e.target.dataset && e.target.dataset.f === "nota") { const l = linea(e.target.closest("[data-k]").dataset.k); if (l) { l.nota = e.target.value; guardar(); } } };
+  if (p && p.id) { try { const x = await api("webAuditoria", Number(p.id)); return abrirAud(x, x.estado === "CERRADA"); } catch (e) {} }
+  inicio();
+};
 VISTAS.canalfecha = async (el, p, vigente) => {
   await Promise.all([cargarCat(), cargarInv().catch(() => null)]);
   if (!vigente()) return;

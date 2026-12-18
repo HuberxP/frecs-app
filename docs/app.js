@@ -5553,10 +5553,10 @@ function tapadoEn(lote) {
   return { mismos, ajenos, adelante: !despues.filter(i => i.s === lote.s || MOD_MIXTOS.has(m)).length, antes };
 }
 // ---------- Auditoría bodega ----------
-// Se escoge una zona (A, B, C…), Frecs lista sus módulos en orden (B1, B2… B10) con lo que dice el aplicativo y al
-// lado se anota lo que se encuentra al frente del módulo. Lo del aplicativo se puede corregir y se pueden agregar
-// productos que no están (cuando modulan y tapan con otra referencia). Al final da un informe con las diferencias y
-// los puntos críticos (módulos con varias fechas, la línea tapando una fecha más corta, vencidos…).
+// Por zona (A, B, C…), módulo por módulo en orden (B1, B2… B10). El aplicativo tiene la fecha de la parte de ATRÁS
+// del módulo (por donde se actualiza: la fecha corta). El rotador pasa por el FRENTE y anota la fecha que ve ahí.
+// Si al frente hay una fecha más larga, la línea está TAPANDO la fecha corta de atrás (riesgo FEFO).
+// Lo del aplicativo se puede corregir y se puede agregar otra referencia si al frente hay otro producto.
 // Se guarda sola en el servidor (y en el equipo si no hay internet) para seguirla después.
 const AUD_DIAS_CRIT = 30;
 const audZona = m => { const x = /^([A-Z]+)(\d+)$/.exec(String(m || "").toUpperCase()); return x ? x[1] : ""; };
@@ -5564,55 +5564,74 @@ const audNum = m => { const x = /(\d+)$/.exec(String(m || "")); return x ? +x[1]
 const audKey = () => Math.random().toString(36).slice(2, 9);
 const audDmy = v => v ? rotDmy(v) : "—";
 const audAhora = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
-const audEst = v => v === "" || v === null || v === undefined ? null : Number(v);
-// Estado de una línea: pend (sin revisar), ok, fecha (fecha distinta), estibas, no (no está), extra (no está en el aplicativo)
+const audDias = n => `${n} ${Math.abs(n) === 1 ? "día" : "días"}`;
+// Estado de una línea: pend (sin revisar), ok (sin tapar), tapa (al frente fecha más larga), corta (al frente más corta),
+// no (no está), extra (otra referencia al frente, no está en el aplicativo)
 function audEstado(l) {
   if (l.no) return "no";
   if (!l.fv) return "pend";
   if (l.extra) return "extra";
-  if (l.fv !== l.sv) return "fecha";
-  const fe = audEst(l.fe), se = audEst(l.se);
-  if (fe !== null && se !== null && fe !== se) return "estibas";
-  return "ok";
+  if (!l.sv) return "ok";
+  return l.fv > l.sv ? "tapa" : l.fv < l.sv ? "corta" : "ok";
 }
-const AUD_EST_TXT = { pend: "Sin revisar", ok: "Coincide", fecha: "Fecha distinta", estibas: "Estibas distintas", no: "No está", extra: "No está en el aplicativo" };
-// Arma las líneas de una zona con lo que dice el aplicativo (un renglón por módulo + SKU + vencimiento)
+const AUD_EST_TXT = { pend: "Sin revisar", ok: "Sin tapar", tapa: "Tapado", corta: "Al frente más corta", no: "No está", extra: "Otra referencia al frente" };
+const audChip = l => { const e = audEstado(l); return e === "tapa" ? `Tapado +${audDias(rotDias(l.sv, l.fv))}` : AUD_EST_TXT[e]; };
+// Arma las líneas de una zona: un renglón por módulo + SKU con la fecha más corta del aplicativo (la de atrás)
 function audArmar(zona, desde, hasta) {
   const g = new Map();
-  (S.inv || []).filter(i => i.fis && audZona(i.m) === zona).forEach(i => {
+  (S.inv || []).filter(i => i.fis && i.v && audZona(i.m) === zona).forEach(i => {
     const n = audNum(i.m); if ((desde && n < desde) || (hasta && n > hasta)) return;
-    const k = `${String(i.m).toUpperCase()}|${i.s}|${i.v}`;
-    const x = g.get(k) || { k: audKey(), m: String(i.m).toUpperCase(), s: i.s, p: i.p, sv: i.v, se: 0, est: i.est || "", fv: "", fe: "", no: false, extra: false, nota: "" };
+    const m = String(i.m).toUpperCase(), k = `${m}|${i.s}`;
+    const x = g.get(k) || { k: audKey(), m, s: i.s, p: i.p, sv: i.v, fechas: [], se: 0, est: "", fv: "", no: false, extra: false, nota: "" };
+    if (i.v < x.sv) x.sv = i.v;
+    if (!x.fechas.includes(i.v)) x.fechas.push(i.v);
     x.se += Number(i.e) || 0; if (i.est && i.est !== "DISPONIBLE") x.est = i.est; g.set(k, x);
   });
   const l = [...g.values()];
-  l.forEach(x => { x.se = Math.round(x.se * 100) / 100; x.sv0 = x.sv; x.se0 = x.se; });
+  l.forEach(x => { x.se = Math.round(x.se * 100) / 100; x.fechas.sort(); x.sv0 = x.sv; });
   return l.sort((a, b) => ordenMod(a.m, b.m) || String(a.sv).localeCompare(String(b.sv)) || String(a.s).localeCompare(String(b.s)));
 }
-// Análisis: diferencias por línea y puntos críticos por módulo
+// Qué tan urgente es sacar la fecha de atrás de un módulo tapado: días para vencer y si todavía sale por T1
+function audUrgencia(l) {
+  const hoy = trjHoy(), d = rotDias(hoy, l.sv), mins = canalMins(l.s), t1 = mins.T1;
+  const limT1 = t1 !== null && t1 !== undefined ? trjMenos(l.sv, t1) : "", fT1 = limT1 ? rotDias(hoy, limT1) : null;
+  let txt = `vence en ${audDias(d)}`, nivel = 0;
+  if (d < 0) { txt = "ya venció"; nivel = 3; }
+  else if (d <= AUD_DIAS_CRIT) { txt += " (carpa)"; nivel = 3; }
+  else if (fT1 !== null && fT1 < 0) { txt += " · ya no sale por T1"; nivel = 2; }
+  else if (fT1 !== null && fT1 <= 15) { txt += ` · T1 cierra en ${audDias(fT1)}`; nivel = 2; }
+  return { d, txt, nivel };
+}
+// Análisis: resultado por línea y puntos críticos por módulo
 function audAnalizar(a) {
   const hoy = trjHoy(), L = a.lineas || [], mods = [...new Set(L.map(l => l.m))].sort(ordenMod);
-  const r = { mods: [], tot: L.length, rev: 0, ok: 0, fecha: 0, estibas: 0, no: 0, extra: 0, pend: 0, editadas: 0, crit: [], difs: [] };
+  const r = { mods: [], tot: L.length, rev: 0, ok: 0, tapa: 0, corta: 0, no: 0, extra: 0, pend: 0, editadas: 0, crit: [], difs: [], tapados: [] };
   mods.forEach(m => {
     const ls_ = L.filter(l => l.m === m), cr = [];
     ls_.forEach(l => {
       const e = audEstado(l); r[e]++; if (e !== "pend") r.rev++;
-      if (!l.extra && (l.sv !== l.sv0 || audEst(l.se) !== audEst(l.se0))) r.editadas++;
-      if (e === "fecha" || e === "estibas" || e === "no" || e === "extra") r.difs.push({ l, e, dd: e === "fecha" && l.sv && l.fv ? rotDias(l.sv, l.fv) : null });
-      if (e === "fecha" && l.sv && l.fv > l.sv) cr.push({ t: "tapa", txt: `La línea tapa una fecha más corta: al frente ${audDmy(l.fv)}, en el aplicativo ${audDmy(l.sv)} (${trjMay(l.p)})` });
+      if (!l.extra && l.sv !== l.sv0) r.editadas++;
+      if (e !== "ok" && e !== "pend") r.difs.push({ l, e, dd: e === "tapa" || e === "corta" ? rotDias(l.sv, l.fv) : null });
+      if (e === "tapa") {
+        const u = audUrgencia(l); r.tapados.push({ l, u, dd: rotDias(l.sv, l.fv) });
+        cr.push({ t: u.nivel >= 2 ? "venc" : "tapa", txt: `Tapado: atrás ${audDmy(l.sv)} (aplicativo), al frente ${audDmy(l.fv)} · +${audDias(rotDias(l.sv, l.fv))} · la de atrás ${u.txt} (${trjMay(l.p)})` });
+      }
+      if (e === "corta") cr.push({ t: "corta", txt: `Al frente hay una fecha más corta (${audDmy(l.fv)}) que la del aplicativo (${audDmy(l.sv)}): revisar la actualización (${trjMay(l.p)})` });
       const fv = l.no ? "" : l.fv;
-      if (fv && rotDias(hoy, fv) < 0) cr.push({ t: "venc", txt: `Vencido: ${trjMay(l.p)} venció el ${audDmy(fv)}` });
-      else if (fv && rotDias(hoy, fv) <= AUD_DIAS_CRIT) cr.push({ t: "corta", txt: `Fecha corta: ${trjMay(l.p)} vence el ${audDmy(fv)} (${rotDias(hoy, fv)} días): carpa` });
+      if (fv && rotDias(hoy, fv) < 0) cr.push({ t: "venc", txt: `Al frente hay producto vencido: ${trjMay(l.p)} venció el ${audDmy(fv)}` });
+      else if (fv && rotDias(hoy, fv) <= AUD_DIAS_CRIT) cr.push({ t: "corta", txt: `Al frente, fecha corta: ${trjMay(l.p)} vence el ${audDmy(fv)} (${audDias(rotDias(hoy, fv))}): carpa` });
     });
-    // Fechas del módulo: lo encontrado y, si no se revisó, lo del aplicativo
-    const vis = ls_.filter(l => !l.no).map(l => l.fv || l.sv).filter(Boolean), fechas = [...new Set(vis)].sort();
+    // El aplicativo tiene varias fechas en el módulo
+    const fechas = [...new Set(ls_.filter(l => !l.extra).flatMap(l => l.fechas || [l.sv]).filter(Boolean))].sort();
     const skus = [...new Set(ls_.filter(l => !l.no).map(l => l.s))];
-    if (fechas.length > 1) cr.unshift({ t: "varias", txt: `${fechas.length} fechas distintas en el módulo: ${fechas.map(audDmy).join(", ")}${skus.length > 1 ? ` (${skus.length} referencias${MOD_MIXTOS.has(m) ? ", módulo mixto" : ""})` : ""}` });
+    if (fechas.length > 1) cr.push({ t: "varias", txt: `El aplicativo tiene ${fechas.length} fechas en el módulo: ${fechas.map(audDmy).join(", ")}${skus.length > 1 ? ` (${skus.length} referencias${MOD_MIXTOS.has(m) ? ", módulo mixto" : ""})` : ""}` });
     const pend = ls_.filter(l => audEstado(l) === "pend").length;
     r.mods.push({ m, n: ls_.length, pend, cr });
     cr.forEach(c => r.crit.push(Object.assign({ m }, c)));
   });
+  r.tapados.sort((x, y) => y.u.nivel - x.u.nivel || x.u.d - y.u.d);
   r.modsRev = r.mods.filter(x => !x.pend).length;
+  r.modsTap = new Set(r.tapados.map(x => x.l.m)).size;
   r.pct = r.rev ? Math.round(r.ok / r.rev * 100) : 0;
   return r;
 }
@@ -5620,12 +5639,18 @@ function audTexto(a) {
   const r = audAnalizar(a), f = [];
   f.push(`🧾 AUDITORÍA BODEGA · ZONA ${a.zona}${a.rango ? ` (${a.rango})` : ""}`);
   f.push(`${fechaCorta(a.creada_en || audAhora())} · ${a.creada_por || (S.usuario && S.usuario.nombre) || ""}${a.estado === "CERRADA" ? " · cerrada" : ""}`);
-  f.push(`Módulos revisados: ${r.modsRev}/${r.mods.length} · Líneas: ${r.rev}/${r.tot} · Coinciden: ${r.ok} (${r.pct}%)`);
-  f.push(`Fecha distinta: ${r.fecha} · Estibas distintas: ${r.estibas} · No está: ${r.no} · No está en el aplicativo: ${r.extra}`);
-  if (r.crit.length) { f.push("", "⚠️ PUNTOS CRÍTICOS"); r.crit.forEach(c => f.push(`• ${c.m}: ${c.txt}`)); }
-  if (r.difs.length) {
-    f.push("", "📋 DIFERENCIAS");
-    r.difs.forEach(({ l, e, dd }) => f.push(`• ${l.m} · ${l.s} ${trjMay(l.p)}: ${e === "no" ? `no está (aplicativo ${audDmy(l.sv)}, ${fm(l.se)} est.)` : e === "extra" ? `no está en el aplicativo (al frente ${audDmy(l.fv)}${audEst(l.fe) !== null ? `, ${fm(l.fe)} est.` : ""})` : e === "fecha" ? `aplicativo ${audDmy(l.sv)} · encontrado ${audDmy(l.fv)} (${dd > 0 ? "+" : ""}${dd} días)` : `estibas: aplicativo ${fm(l.se)} · encontrado ${fm(l.fe)}`}${l.nota ? ` · ${l.nota}` : ""}`));
+  f.push(`Módulos revisados: ${r.modsRev}/${r.mods.length} · Sin tapar: ${r.ok} · Tapados: ${r.tapa} (${r.modsTap} ${r.modsTap === 1 ? "módulo" : "módulos"})`);
+  f.push(`Al frente más corta: ${r.corta} · Otra referencia al frente: ${r.extra} · No está: ${r.no}`);
+  if (r.tapados.length) {
+    f.push("", "🚨 TAPADOS (sacar primero la fecha de atrás)");
+    r.tapados.forEach(({ l, u, dd }) => f.push(`• ${l.m} · ${l.s} ${trjMay(l.p)}: atrás ${audDmy(l.sv)} · al frente ${audDmy(l.fv)} (+${audDias(dd)}) · ${u.txt}${l.nota ? ` · ${l.nota}` : ""}`));
+  }
+  const otros = r.crit.filter(c => c.t !== "tapa" && !/^Tapado/.test(c.txt));
+  if (otros.length) { f.push("", "⚠️ OTROS PUNTOS CRÍTICOS"); otros.forEach(c => f.push(`• ${c.m}: ${c.txt}`)); }
+  const dif2 = r.difs.filter(x => x.e !== "tapa");
+  if (dif2.length) {
+    f.push("", "📋 OTRAS DIFERENCIAS");
+    dif2.forEach(({ l, e }) => f.push(`• ${l.m} · ${l.s} ${trjMay(l.p)}: ${e === "no" ? `no está (aplicativo ${audDmy(l.sv)})` : e === "extra" ? `otra referencia al frente (${audDmy(l.fv)})` : `al frente ${audDmy(l.fv)}, aplicativo ${audDmy(l.sv)}`}${l.nota ? ` · ${l.nota}` : ""}`));
   }
   if (r.pend) f.push("", `⏳ Sin revisar: ${r.pend} ${r.pend === 1 ? "línea" : "líneas"}`);
   return f.join("\n");
@@ -5634,16 +5659,21 @@ function audTexto(a) {
 function audInformeHtml(a, img) {
   const r = audAnalizar(a);
   const k = (n, t, cls) => `<div class="aud-k ${cls || ""}"><b>${n}</b><span>${t}</span></div>`;
-  const dif = ({ l, e, dd }) => `<tr class="aud-t-${e}"><td><b>${h(l.m)}</b></td><td>${h(l.s)} · ${h(trjMay(l.p))}${l.nota ? `<div class="aud-nota">${h(l.nota)}</div>` : ""}</td>
-    <td>${l.extra ? "—" : `${audDmy(l.sv)}<br><small>${fm(l.se)} est.</small>`}</td><td>${l.no ? "NO ESTÁ" : `${audDmy(l.fv)}${audEst(l.fe) !== null ? `<br><small>${fm(l.fe)} est.</small>` : ""}`}</td>
-    <td>${e === "fecha" ? `${dd > 0 ? "+" : ""}${dd} d${dd > 0 ? "<br><small>tapa más corta</small>" : ""}` : h(AUD_EST_TXT[e])}</td></tr>`;
+  const fila = ({ l, e, dd }) => `<tr class="aud-t-${e}"><td><b>${h(l.m)}</b></td><td>${h(l.s)} · ${h(trjMay(l.p))}${l.nota ? `<div class="aud-nota">${h(l.nota)}</div>` : ""}</td>
+    <td>${l.extra ? "—" : audDmy(l.sv)}</td><td>${l.no ? "NO ESTÁ" : audDmy(l.fv)}</td>
+    <td>${e === "tapa" ? `<b>Tapado +${audDias(dd)}</b><br><small>${h(audUrgencia(l).txt)}</small>` : e === "corta" ? `Al frente ${audDias(-dd)} más corta` : h(AUD_EST_TXT[e])}</td></tr>`;
+  const otros = r.mods.map(x => Object.assign({}, x, { cr: x.cr.filter(c => !/^Tapado/.test(c.txt)) })).filter(x => x.cr.length);
+  const dif2 = r.difs.filter(x => x.e !== "tapa");
   return `<div class="${img ? "rtc-hoja " : ""}aud-inf">
     <div class="aud-inf-cab"><div><b>🧾 Auditoría bodega · Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</b>
-      <div class="small">${h(fechaCorta(a.creada_en || audAhora()))} · ${h(a.creada_por || (S.usuario && S.usuario.nombre) || "")}${a.estado === "CERRADA" ? ` · cerrada por ${h(a.cerrada_por || "")}` : ""}</div></div><span class="aud-logo">Frecs!</span></div>
-    <div class="aud-ks">${k(`${r.modsRev}/${r.mods.length}`, "módulos revisados")}${k(`${r.pct}%`, `coinciden (${r.ok} de ${r.rev})`, r.pct >= 90 ? "ok" : r.pct >= 70 ? "warn" : "mal")}${k(r.fecha, "fecha distinta", r.fecha ? "mal" : "")}${k(r.estibas, "estibas distintas", r.estibas ? "warn" : "")}${k(r.no, "no está", r.no ? "mal" : "")}${k(r.extra, "no está en el aplicativo", r.extra ? "warn" : "")}${k(r.crit.length, "puntos críticos", r.crit.length ? "mal" : "ok")}</div>
-    ${r.crit.length ? `<h4>⚠️ Puntos críticos</h4><div class="aud-crit">${r.mods.filter(x => x.cr.length).map(x => `<div class="aud-cm"><b>${h(x.m)}</b><ul>${x.cr.map(c => `<li class="aud-c-${c.t}">${h(c.txt)}</li>`).join("")}</ul></div>`).join("")}</div>` : `<p class="aud-bien">✓ Sin puntos críticos.</p>`}
-    ${r.difs.length ? `<h4>📋 Diferencias (${r.difs.length})</h4><div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Aplicativo</th><th>Encontrado</th><th>Diferencia</th></tr></thead><tbody>${r.difs.map(dif).join("")}</tbody></table></div>` : r.rev ? `<p class="aud-bien">✓ Todo lo revisado coincide con el aplicativo.</p>` : ""}
-    ${r.editadas ? `<p class="small">✎ ${r.editadas} ${r.editadas === 1 ? "dato del aplicativo se corrigió" : "datos del aplicativo se corrigieron"} a mano durante la auditoría.</p>` : ""}
+      <div class="small">${h(fechaCorta(a.creada_en || audAhora()))} · ${h(a.creada_por || (S.usuario && S.usuario.nombre) || "")}${a.estado === "CERRADA" ? ` · cerrada por ${h(a.cerrada_por || "")}` : ""}</div>
+      <div class="small aud-inf-ay">Atrás = fecha del aplicativo · Al frente = lo que vio el rotador</div></div><span class="aud-logo">Frecs!</span></div>
+    <div class="aud-ks">${k(`${r.modsRev}/${r.mods.length}`, "módulos revisados")}${k(r.ok, "sin tapar", r.ok ? "ok" : "")}${k(r.tapa, `tapados (${r.modsTap} ${r.modsTap === 1 ? "módulo" : "módulos"})`, r.tapa ? "mal" : "ok")}${k(r.corta, "al frente más corta", r.corta ? "warn" : "")}${k(r.extra, "otra referencia al frente", r.extra ? "warn" : "")}${k(r.no, "no está", r.no ? "warn" : "")}</div>
+    ${r.tapados.length ? `<h4>🚨 Tapados: sacar primero la fecha de atrás (${r.tapados.length})</h4><div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Atrás (aplicativo)</th><th>Al frente</th><th>Resultado</th></tr></thead><tbody>${r.tapados.map(x => fila({ l: x.l, e: "tapa", dd: x.dd })).join("")}</tbody></table></div>`
+      : r.rev ? `<p class="aud-bien">✓ Ningún módulo revisado está tapado.</p>` : ""}
+    ${otros.length ? `<h4>⚠️ Otros puntos críticos</h4><div class="aud-crit">${otros.map(x => `<div class="aud-cm"><b>${h(x.m)}</b><ul>${x.cr.map(c => `<li class="aud-c-${c.t}">${h(c.txt)}</li>`).join("")}</ul></div>`).join("")}</div>` : ""}
+    ${dif2.length ? `<h4>📋 Otras diferencias (${dif2.length})</h4><div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Atrás (aplicativo)</th><th>Al frente</th><th>Resultado</th></tr></thead><tbody>${dif2.map(fila).join("")}</tbody></table></div>` : ""}
+    ${r.editadas ? `<p class="small">✎ ${r.editadas} ${r.editadas === 1 ? "fecha del aplicativo se corrigió" : "fechas del aplicativo se corrigieron"} a mano durante la auditoría.</p>` : ""}
     ${r.pend ? `<p class="small">⏳ Sin revisar: ${r.pend} ${r.pend === 1 ? "línea" : "líneas"}.</p>` : ""}</div>`;
 }
 VISTAS.auditoria = async (el, p, vigente) => {
@@ -5656,7 +5686,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
   const inicio = async () => {
     a = null;
     el.innerHTML = `<div class="sec-h"><h2>🧾 Auditoría bodega</h2></div>
-      <div class="card aud-nueva"><h3>Nueva auditoría</h3><p class="small muted">Escoge la zona. Frecs lista sus módulos en orden con lo que dice el aplicativo; al lado anotas lo que encuentras al frente del módulo.</p>
+      <div class="card aud-nueva"><h3>Nueva auditoría</h3><p class="small muted">Escoge la zona. Frecs lista sus módulos en orden con la fecha del aplicativo (la de <b>atrás</b>, por donde se actualiza). Pasas por el <b>frente</b> y anotas la fecha que ves: si es más larga, la línea está tapando la fecha corta.</p>
         <div class="aud-zs">${zonas().map(x => `<button type="button" class="aud-z" data-z="${h(x.z)}"><b>${h(x.z)}</b><small>${x.n} ${x.n === 1 ? "módulo" : "módulos"}</small></button>`).join("")}</div>
         <div class="aud-rango small"><span>Solo un tramo (opcional): del</span><input type="number" id="audD" min="1" inputmode="numeric" placeholder="1"><span>al</span><input type="number" id="audH" min="1" inputmode="numeric" placeholder="último"></div></div>
       ${bor && !bor.id ? `<div class="card aud-bor"><b>📝 Auditoría sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
@@ -5667,7 +5697,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!vigente() || !$("#audL", el)) return;
     $("#audL", el).innerHTML = lista.length ? lista.map(x => { const rs = x.resumen || {};
       return `<button type="button" class="aud-it" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.estado === "ABIERTA" ? "🟡 abierta" : "✅ cerrada"}</b>
-        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.pct}% coinciden · ${rs.crit} críticos` : ""}</small></span></button>`; }).join("")
+        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.tapa || 0} tapados · ${rs.crit} críticos` : ""}</small></span></button>`; }).join("")
       : `<div class="small muted">Todavía no hay auditorías.</div>`;
     $("#audL", el).onclick = async e => {
       const b = e.target.closest("[data-id]"); if (!b) return;
@@ -5701,7 +5731,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!ya) { marcarG("Guardando…"); tGuardar = setTimeout(() => guardar(true), 2500); return; }
     if (guardando) { tGuardar = setTimeout(() => guardar(true), 1500); return; }
     guardando = true;
-    const r = audAnalizar(a), resumen = { tot: r.tot, rev: r.rev, pct: r.pct, crit: r.crit.length, difs: r.difs.length };
+    const r = audAnalizar(a), resumen = { tot: r.tot, rev: r.rev, pct: r.pct, tapa: r.tapa, crit: r.crit.length, difs: r.difs.length };
     try {
       const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, resumen, false);
       a.id = x.id; a.creada_en = x.creada_en || a.creada_en; ls.setJ("audBorrador", a);
@@ -5711,19 +5741,19 @@ VISTAS.auditoria = async (el, p, vigente) => {
   };
   // ---- Pantalla de la auditoría
   const lineaHtml = (l, cerr) => {
-    const e = audEstado(l), ed = !l.extra && (l.sv !== l.sv0 || audEst(l.se) !== audEst(l.se0));
+    const e = audEstado(l), ed = !l.extra && l.sv !== l.sv0, otras = (l.fechas || []).filter(v => v !== l.sv);
     return `<div class="aud-l aud-e-${e}" data-k="${l.k}">
-      <div class="aud-l-p"><b>${h(l.s)}</b> · ${h(trjMay(l.p || ""))}${l.est && l.est !== "DISPONIBLE" ? ` <span class="pill warn">${h(l.est)}</span>` : ""}<span class="aud-chip aud-c-${e}">${h(AUD_EST_TXT[e])}</span></div>
+      <div class="aud-l-p"><b>${h(l.s)}</b> · ${h(trjMay(l.p || ""))}${l.est && l.est !== "DISPONIBLE" ? ` <span class="pill warn">${h(l.est)}</span>` : ""}<span class="aud-chip aud-c-${e}">${h(audChip(l))}</span></div>
       <div class="aud-l-g">
-        <div class="aud-sis"><div class="aud-lab">APLICATIVO${ed ? ` <span class="aud-ed">✎ corregido</span>` : ""}${!cerr && !l.extra ? ` <button type="button" class="aud-mini" data-a="ed">${l._ed ? "listo" : "✎"}</button>` : ""}</div>
+        <div class="aud-sis"><div class="aud-lab">ATRÁS · APLICATIVO${ed ? ` <span class="aud-ed">✎ corregido</span>` : ""}${!cerr && !l.extra ? ` <button type="button" class="aud-mini" data-a="ed">${l._ed ? "listo" : "✎"}</button>` : ""}</div>
           ${l.extra ? `<div class="aud-v muted">No está en el aplicativo</div>` : l._ed && !cerr
-            ? `<label class="aud-f"><span>Vence</span><input type="date" data-f="sv" value="${h(l.sv || "")}"></label><label class="aud-f aud-fe"><span>Estibas</span><input type="number" min="0" step="any" inputmode="decimal" data-f="se" value="${audEst(l.se) === null ? "" : h(l.se)}"></label>${ed ? `<button type="button" class="aud-mini" data-a="orig">↺ como estaba</button>` : ""}`
-            : `<div class="aud-v"><b>${audDmy(l.sv)}</b> · ${fm(l.se)} est.</div>`}</div>
-        <div class="aud-fis"><div class="aud-lab">ENCONTRADO</div>
-          ${cerr ? `<div class="aud-v"><b>${l.no ? "NO ESTÁ" : audDmy(l.fv)}</b>${!l.no && audEst(l.fe) !== null ? ` · ${fm(l.fe)} est.` : ""}</div>`
+            ? `<label class="aud-f"><span>Vence</span><input type="date" data-f="sv" value="${h(l.sv || "")}"></label>${ed ? `<button type="button" class="aud-mini" data-a="orig">↺ como estaba</button>` : ""}`
+            : `<div class="aud-v"><b>${audDmy(l.sv)}</b> <span class="small muted">· ${fm(l.se)} est.</span>${otras.length ? `<div class="small muted">También en el aplicativo: ${otras.map(audDmy).join(", ")}</div>` : ""}</div>`}</div>
+        <div class="aud-fis"><div class="aud-lab">AL FRENTE · LO QUE VES</div>
+          ${cerr ? `<div class="aud-v"><b>${l.no ? "NO ESTÁ" : audDmy(l.fv)}</b></div>`
             : l.no ? `<div class="aud-v"><b>NO ESTÁ</b> <button type="button" class="aud-mini" data-a="si">deshacer</button></div>`
-            : `<label class="aud-f"><span>Vence</span><input type="date" data-f="fv" value="${h(l.fv || "")}"></label><label class="aud-f aud-fe"><span>Estibas</span><input type="number" min="0" step="any" inputmode="decimal" data-f="fe" value="${audEst(l.fe) === null ? "" : h(l.fe)}" placeholder="—"></label>`}</div></div>
-      ${cerr ? (l.nota ? `<div class="aud-nota">📝 ${h(l.nota)}</div>` : "") : `<div class="aud-l-acc">${!l.extra && !l.no ? `<button type="button" class="btn sm aud-ig" data-a="igual">= Igual al aplicativo</button><button type="button" class="btn sm" data-a="no">✗ No está</button>` : ""}
+            : `<label class="aud-f"><span>Fecha al frente</span><input type="date" data-f="fv" value="${h(l.fv || "")}"></label>`}</div></div>
+      ${cerr ? (l.nota ? `<div class="aud-nota">📝 ${h(l.nota)}</div>` : "") : `<div class="aud-l-acc">${!l.extra && !l.no ? `<button type="button" class="btn sm aud-ig" data-a="igual">= Misma fecha (no está tapado)</button><button type="button" class="btn sm" data-a="no">✗ No está</button>` : ""}
         ${l.extra ? `<button type="button" class="btn sm" data-a="quitar">🗑 Quitar</button>` : ""}<input type="text" class="aud-nt" data-f="nota" maxlength="120" placeholder="Nota (opcional)" value="${h(l.nota || "")}"></div>`}
     </div>`;
   };
@@ -5733,14 +5763,14 @@ VISTAS.auditoria = async (el, p, vigente) => {
     return `<div class="card aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}"><div class="aud-m-cab"><b class="aud-m-n">${h(m)}</b><span class="small muted">${ls_.length} ${ls_.length === 1 ? "producto" : "productos"}${x.pend ? ` · ${x.pend} sin revisar` : " · revisado"}</span></div>
       ${x.cr.length ? `<div class="aud-m-cr">${x.cr.map(c => `<div class="aud-c-${c.t}">⚠️ ${h(c.txt)}</div>`).join("")}</div>` : ""}
       ${ls_.map(l => lineaHtml(l, cerr)).join("")}
-      ${cerr ? "" : `<button type="button" class="aud-add" data-add="${h(m)}">＋ Agregar otro producto en ${h(m)} (modularon o tapan con otra referencia)</button>`}</div>`;
+      ${cerr ? "" : `<button type="button" class="aud-add" data-add="${h(m)}">＋ Al frente hay otra referencia en ${h(m)}</button>`}</div>`;
   };
   const pintar = () => {
     const cerr = a.estado === "CERRADA", an = audAnalizar(a), y = window.scrollY;
     const mods = [...new Set(a.lineas.map(l => l.m))].sort(ordenMod);
     el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
       <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
-        <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · ${an.fecha + an.estibas + an.no + an.extra} diferencias · ${an.crit.length} críticos</span>
+        <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias</span>
         <span class="small muted" id="audG">${cerr ? `Cerrada por ${h(a.cerrada_por || "")}` : h(estadoG)}</span></div>
         <div class="aud-bar-b">${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>`}
           <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button>`}</div></div>
@@ -5753,6 +5783,11 @@ VISTAS.auditoria = async (el, p, vigente) => {
     pintar(); if (verInf) informe();
   };
   const linea = k => a.lineas.find(l => l.k === k);
+  const sigFrente = k => setTimeout(() => {
+    const ls_ = $$(".aud-l", el), i = ls_.findIndex(x => x.dataset.k === k);
+    const sig = ls_.slice(i + 1).find(x => x.classList.contains("aud-e-pend"));
+    const t = sig && sig.querySelector(".aud-fis .fecha-txt"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
+  }, 60);
   const refrescar = (k, todo) => {
     if (todo) return pintar();
     // Repinta solo el módulo de esa línea (para no perder el foco ni el scroll)
@@ -5762,14 +5797,13 @@ VISTAS.auditoria = async (el, p, vigente) => {
     try { const t = document.createElement("div"); t.innerHTML = modHtml(l.m, false, an); if (t.firstElementChild) card.replaceWith(t.firstElementChild); else card.remove(); }
     catch (e) { return pintar(); }
     const bt = $(".aud-bar-t span", el), pr = $(".aud-prog i", el);
-    if (bt) bt.innerHTML = `<b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · ${an.fecha + an.estibas + an.no + an.extra} diferencias · ${an.crit.length} críticos`;
+    if (bt) bt.innerHTML = `<b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias`;
     if (pr) pr.style.width = `${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%`;
   };
   const agregar = m => {
-    const c = abrirModal(`<h3>＋ Agregar producto en ${h(m)}</h3><p class="small muted">Para cuando modularon o tapan con otra referencia que no está en el aplicativo.</p>
+    const c = abrirModal(`<h3>＋ Otra referencia al frente de ${h(m)}</h3><p class="small muted">Cuando al frente hay un producto que no está en el aplicativo (modularon o tapan con otra referencia).</p>
       <label class="field"><span>Producto (nombre o SKU)</span><input type="text" id="aaP" placeholder="Nombre o SKU"></label>
-      <label class="field"><span>Vencimiento que encontraste</span><input type="date" id="aaV"></label>
-      <label class="field"><span>Estibas (opcional)</span><input type="number" id="aaE" min="0" step="any" inputmode="decimal"></label>
+      <label class="field"><span>Fecha que ves al frente</span><input type="date" id="aaV"></label>
       <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="aaOk">Agregar</button></div>`);
     let cat = null;
     autoSku($("#aaP", c), x => { cat = x; $("#aaP", c).value = `${x.sku} · ${trjMay(x.prod)}`; }, { max: 20 });
@@ -5777,8 +5811,8 @@ VISTAS.auditoria = async (el, p, vigente) => {
     $("#aaOk", c).onclick = () => {
       if (!cat) { toast("Escoge el producto de la lista.", "warn"); return; }
       const v = $("#aaV", c).value;
-      if (!v) { toast("Escribe el vencimiento que encontraste.", "warn"); return; }
-      a.lineas.push({ k: audKey(), m, s: cat.sku, p: cat.prod, sv: "", se: null, sv0: "", se0: null, est: "", fv: v, fe: $("#aaE", c).value, no: false, extra: true, nota: "" });
+      if (!v) { toast("Escribe la fecha que ves al frente.", "warn"); return; }
+      a.lineas.push({ k: audKey(), m, s: cat.sku, p: cat.prod, sv: "", fechas: [], se: null, sv0: "", est: "", fv: v, no: false, extra: true, nota: "" });
       cerrarModal(true); pintar(); guardar();
     };
   };
@@ -5809,7 +5843,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
       else { cerrarModal(true); if (!(await confirmar("¿Cerrar la auditoría?", "Después de cerrarla ya no se puede editar; el informe queda guardado.", "Cerrar auditoría"))) return; }
       const fin2 = fin; ocupado(fin2, true);
       try {
-        const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, { tot: an.tot, rev: an.rev, pct: an.pct, crit: an.crit.length, difs: an.difs.length }, true);
+        const x = await api("webAuditoriaGuardar", a.id || null, a.zona, a.rango || "", a.lineas, { tot: an.tot, rev: an.rev, pct: an.pct, tapa: an.tapa, crit: an.crit.length, difs: an.difs.length }, true);
         a.id = x.id; a.estado = "CERRADA"; a.cerrada_por = S.usuario.nombre; ls.del("audBorrador");
         toast("Auditoría cerrada", "ok"); pintar(); informe();
       } catch (e) { toast(e.red || e.tarde ? "Se necesita internet para cerrar la auditoría." : e.message, "bad", 6000); }
@@ -5825,11 +5859,11 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const b = e.target.closest("[data-a]"); if (!b) return;
     const l = linea(b.closest("[data-k]").dataset.k); if (!l) return;
     const ac = b.dataset.a;
-    if (ac === "igual") { l.fv = l.sv; l.fe = l.se; l.no = false; }
+    if (ac === "igual") { l.fv = l.sv; l.no = false; refrescar(l.k); guardar(); return sigFrente(l.k); }
     else if (ac === "no") { l.no = true; }
     else if (ac === "si") { l.no = false; }
     else if (ac === "ed") { l._ed = !l._ed; return refrescar(l.k); }
-    else if (ac === "orig") { l.sv = l.sv0; l.se = l.se0; }
+    else if (ac === "orig") { l.sv = l.sv0; }
     else if (ac === "quitar") { if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que agregaste a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); pintar(); return guardar(); }
     refrescar(l.k); guardar();
   };
@@ -5841,10 +5875,9 @@ VISTAS.auditoria = async (el, p, vigente) => {
     l[f] = e.target.value;
     if (f === "nota") return guardar();
     // Al poner la fecha encontrada, si las estibas están vacías se asume lo del aplicativo
-    if (f === "fv" && l.fv && (l.fe === "" || l.fe === null || l.fe === undefined) && !l.extra) l.fe = l.se;
     refrescar(l.k); guardar();
-    // Después de la fecha, el cursor pasa a las estibas de esa misma línea
-    if (f === "fv" && l.fv) { const i = el.querySelector(`.aud-l[data-k="${l.k}"] [data-f="fe"]`); if (i) setTimeout(() => { i.focus(); i.select(); }, 30); }
+    // Después de la fecha al frente, el cursor pasa a la siguiente línea sin revisar
+    if (f === "fv" && l.fv) sigFrente(l.k);
   };
   el.oninput = e => { if (a && e.target.dataset && e.target.dataset.f === "nota") { const l = linea(e.target.closest("[data-k]").dataset.k); if (l) { l.nota = e.target.value; guardar(); } } };
   if (p && p.id) { try { const x = await api("webAuditoria", Number(p.id)); return abrirAud(x, x.estado === "CERRADA"); } catch (e) {} }

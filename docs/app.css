@@ -2332,10 +2332,10 @@ html[data-tema="claro"] .rt-reimp { color: #1d3fcf; }
 .aud-m-cr > div { padding: 5px 8px; border-radius: 8px; background: #fff4cc; color: #3b2a00; }
 .aud-m-cr .aud-c-venc, .aud-m-cr .aud-c-tapa { background: #fce8e6; color: #a50e0e; }
 .aud-l { border: 1px solid var(--line, #334); border-left: 4px solid #8a94a6; border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; }
-.aud-l.aud-e-ok { border-left-color: #1aa260; } .aud-l.aud-e-fecha, .aud-l.aud-e-no { border-left-color: #d93025; } .aud-l.aud-e-estibas, .aud-l.aud-e-extra { border-left-color: #f29900; }
+.aud-l.aud-e-ok { border-left-color: #1aa260; } .aud-l.aud-e-tapa { border-left-color: #d93025; } .aud-l.aud-e-corta, .aud-l.aud-e-no, .aud-l.aud-e-extra { border-left-color: #f29900; }
 .aud-l-p { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
 .aud-chip { margin-left: auto; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: rgba(150,160,180,.25); }
-.aud-chip.aud-c-ok { background: #d7f5e3; color: #0b4d2b; } .aud-chip.aud-c-fecha, .aud-chip.aud-c-no { background: #fce8e6; color: #a50e0e; } .aud-chip.aud-c-estibas, .aud-chip.aud-c-extra { background: #fff4cc; color: #3b2a00; }
+.aud-chip.aud-c-ok { background: #d7f5e3; color: #0b4d2b; } .aud-chip.aud-c-tapa { background: #fce8e6; color: #a50e0e; } .aud-chip.aud-c-corta, .aud-chip.aud-c-no, .aud-chip.aud-c-extra { background: #fff4cc; color: #3b2a00; }
 .aud-l-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .aud-sis, .aud-fis { padding: 6px 8px; border-radius: 8px; background: rgba(150,160,180,.08); display: flex; flex-wrap: wrap; gap: 4px 8px; align-content: flex-start; }
 .aud-fis { background: rgba(76,124,240,.10); }
@@ -2363,7 +2363,8 @@ html[data-tema="claro"] .aud-add { color: #1d3fcf; }
 .aud-c-venc, .aud-c-tapa { color: #d93025; font-weight: 700; }
 .aud-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; } .aud-tab th, .aud-tab td { border-bottom: 1px solid rgba(150,160,180,.3); padding: 5px 6px; text-align: left; vertical-align: top; }
 .aud-tab th { font-size: 11px; text-transform: uppercase; opacity: .8; }
-.aud-t-fecha td:last-child, .aud-t-no td:last-child { color: #d93025; font-weight: 700; } .aud-t-estibas td:last-child, .aud-t-extra td:last-child { color: #b06000; font-weight: 700; }
+.aud-t-tapa td:last-child { color: #d93025; } .aud-t-corta td:last-child, .aud-t-no td:last-child, .aud-t-extra td:last-child { color: #b06000; font-weight: 700; }
+.aud-inf-ay { opacity: .75; margin-top: 2px; }
 .aud-bien { color: #1aa260; font-weight: 700; }
 .rtc-hoja.aud-inf { width: 900px; padding: 24px; background: #fff; color: #111; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .rtc-hoja.aud-inf .aud-k { background-color: #eef0f4; }

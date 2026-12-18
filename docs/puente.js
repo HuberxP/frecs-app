@@ -600,6 +600,7 @@
         webVerificadores: a => ["verificadores_activos", {}],
         webVerifAdmin: a => ["verificadores_admin", {}],
         webVerifCrear: a => ["verificador_crear", { p_nombre: String(a[1] || "") }],
+        webVerifAgregar: a => ["verificador_agregar", { p_nombre: String(a[1] || "") }],
         webVerifActivo: a => ["verificador_activo", { p_id: Number(a[1]), p_activo: a[2] === true }],
         webVerifPermiso: a => ["verificador_permiso", { p_nombre: String(a[1] || ""), p_permiso: a[2] === true }],
         webVerifConsultar: a => ["verificador_consultar", { p_codigo: String(a[1] || "") }],

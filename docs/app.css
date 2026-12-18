@@ -1736,12 +1736,33 @@
   .mrc-pv { font-weight: 400; }
   .mrc-pc .mrc-pv { letter-spacing: .08em; }
   .rt-t1 { margin-top: 2px; }
-  /* Verificador: fondo de otro color para que se distinga de la placa */
-  .rt-t1 select { width: 100%; background: #c9ced6 !important; color: #111827 !important; border-color: #9aa3af !important; font-size: 13px !important; font-weight: 600; text-overflow: ellipsis; }
-  .rt-t1 select option { font-size: 14px; }
+  /* Vehículo (placa + verificador): recuadro propio con el botón de cambiar de vehículo bien visible */
+  .rt-veh { margin: 10px 0 8px; padding: 10px 12px 10px; border: 2px dashed #5b6b85; border-radius: 14px; background: rgba(120, 150, 200, .07); }
+  .rt-veh.rt-veh-on { border-style: solid; border-color: #1aa260; background: rgba(26, 162, 96, .08); }
+  .rt-veh-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .rt-veh-t { font-weight: 800; letter-spacing: .05em; font-size: 14px; }
+  .rt-veh-x { background: #fbbc04; color: #1f1f1f; border: 2px solid #000; border-radius: 10px; padding: 8px 12px; font-weight: 800; font-size: 13px; cursor: pointer; box-shadow: 0 2px 0 #000; }
+  .rt-veh-x:active { transform: translateY(2px); box-shadow: none; }
+  .rt-veh .rt-t1 { margin-top: 0; }
+  /* Desplegable del verificador: claro, con flecha y márgenes, para que se vea que se puede tocar */
+  .rt-sel { position: relative; display: block; margin-top: 2px; }
+  .rt-sel::after { content: "▾"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 16px; color: #1d3fcf; pointer-events: none; }
+  .rt-t1 #rtVf { -webkit-appearance: none; appearance: none; width: 100%; min-height: 46px; padding: 10px 36px 10px 12px !important; background: #ffffff !important; color: #111827 !important;
+    border: 2px solid #4c7cf0 !important; border-radius: 10px !important; font-size: 14px !important; font-weight: 700; text-overflow: ellipsis; cursor: pointer; }
+  .rt-t1 #rtVf:focus { outline: 3px solid rgba(76, 124, 240, .35); outline-offset: 1px; }
+  .rt-t1 #rtVf option { font-size: 15px; padding: 6px; color: #111827; background: #fff; }
+  .rt-vf-add { display: block; width: 100%; margin: 8px 0 2px; padding: 8px 10px; border: 1.5px dashed #4c7cf0; border-radius: 10px; background: transparent; color: #8fb0ff; font-weight: 800; font-size: 12.5px; cursor: pointer; }
+  .rt-vf-add:hover { background: rgba(76, 124, 240, .12); }
+  .rt-veh .rt-vh { margin: 6px 0 0; }
+  /* Lo que falta para imprimir: siempre a la vista */
+  .rt-chk { margin: 6px 0 8px; padding: 10px 12px; border-radius: 12px; font-weight: 800; }
+  .rt-chk-no { background: #fff4cc; border: 2px solid #f29900; color: #3b2a00; }
+  .rt-chk-si { background: #d7f5e3; border: 2px solid #1aa260; color: #0b4d2b; }
+  .rt-chk-t { font-size: 14px; letter-spacing: .02em; }
+  .rt-chk-l { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .rt-chk-l button { background: #fff; border: 1.5px solid #b06000; color: #3b2a00; border-radius: 999px; padding: 5px 10px; font-weight: 800; font-size: 12px; cursor: pointer; }
   /* Lo que falta para imprimir: recuadro rojo, letra negra */
   .rt-falta { margin: 4px 0 8px; padding: 11px 14px; border-radius: 10px; background: #ff9b9b; border: 2px solid #d93025; color: #000; font-size: 16px; font-weight: 700; line-height: 1.3; }
-  .rt-t1 select:disabled { background: #e5e7eb !important; color: #6b7280 !important; border-color: #c3ccd8 !important; }
   .mrc-venc { flex: none; height: 38mm; margin: 0 8mm; display: flex; align-items: center; overflow: hidden; font-size: 24mm; font-weight: 700; padding: 0 4mm; }
   /* Hojas para imprimir o pasar a PDF: fuera de la pantalla hasta imprimir */
   .trj-fuera { position: fixed; left: -30000px; top: 0; background: #fff; }

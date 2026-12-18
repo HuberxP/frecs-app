@@ -4695,10 +4695,14 @@ async function vistaRotulos(el, p, vigente, entrada) {
       <button type="button" class="trj-mas-b" id="rtMasB" aria-expanded="false" aria-controls="rtMas"></button>
       <div class="trj-mas hidden" id="rtMas"><div class="trj-g">${AUTOS.map(trjCampo).join("")}</div>
         <div class="small muted">DIMENSIONES DEL LOTE: ANCHO 1 · ALTO 1 · LARGO 1</div></div>
-      ${entrada ? `<div class="trj-fila rt-t1">
-        <label class="field trj-f trj-in"><span>PLACA DEL VEHÍCULO</span><input type="text" id="rtPl" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><small class="trj-h" id="rtPlH"></small></label>
-        <label class="field trj-f trj-in"><span>VERIFICADOR</span><select id="rtVf"><option value="">CARGANDO…</option></select><small class="trj-h" id="rtVfH"></small></label></div>
-      <div class="rt-vh small" id="rtVh"></div>
+      ${entrada ? `<div class="rt-veh" id="rtVeh">
+        <div class="rt-veh-cab"><span class="rt-veh-t">🚚 VEHÍCULO</span><button type="button" class="rt-veh-x hidden" id="rtVhX">🔄 CAMBIAR DE VEHÍCULO</button></div>
+        <div class="trj-fila rt-t1">
+          <label class="field trj-f trj-in"><span>PLACA</span><input type="text" id="rtPl" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123"><small class="trj-h" id="rtPlH"></small></label>
+          <label class="field trj-f trj-in"><span>VERIFICADOR</span><span class="rt-sel"><select id="rtVf"><option value="">CARGANDO…</option></select></span><small class="trj-h" id="rtVfH"></small></label></div>
+        <button type="button" class="rt-vf-add" id="rtVfAdd">＋ ¿NO ESTÁ EL VERIFICADOR? AGRÉGALO</button>
+        <div class="rt-vh small" id="rtVh"></div></div>
+      <div class="rt-chk" id="rtChk" aria-live="polite"></div>
       <div class="rt-falta hidden" id="rtFalta" role="alert"></div>
       <div class="trj-btns"><button class="btn trj-b-imp" id="rtImp">IMPRIMIR Y REGISTRAR</button><button class="btn trj-b-gua" id="rtOk">GUARDAR Y REGISTRAR</button><button class="btn trj-b-lim" id="rtNue">LIMPIAR</button></div>
       <div class="trj-cola" id="rtCola"></div>`
@@ -4729,6 +4733,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   const conPie = (d, cod, sello) => entrada ? Object.assign(d, { pie: { placa: placaN(rteVh().placa), impreso: sello || "", verif: cod || "" } }) : d;
   const previa = () => { const n = entrada ? numN() : 0; trjPrevia($("#rtPrev", el), marcaHtml(conPie(Object.assign(rtuDatos(t, a, 1, entrada), n ? { cont: `1/${n}` } : {}), rteVh().verif ? "••••" : "", "AL IMPRIMIR"))); };
   const pintarMas = trjMas(el, "rtMasB", "rtMas", AUTOS, t, entrada ? "rteMas" : "rtuMas");
+  let pintarChk = () => {};
   const pintar = desde => {
     a = rtuCalcular(t);
     trjMostrar(el, CAMPOS, t, a, desde);
@@ -4736,6 +4741,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
     $("#rtAv", el).innerHTML = !a.c ? ""
       : a.falta.length ? `<div class="note warn small">${h(a.c.sku)} NO TIENE EN LA HOJA SKU: <b>${h(a.falta.join(", "))}</b>. TOCA «CAMBIAR DATOS AUTOMÁTICOS» Y ESCRÍBELO AHÍ${puede("administrador") ? ", O COMPLÉTALO EN PRODUCTOS (HOJA SKU)" : ""}.</div>` : "";
     clearTimeout(tPrev); tPrev = setTimeout(previa, desde ? 150 : 0);
+    pintarChk();
   };
   autoSku($("#rtPr", el), c => {
     if (c.sku !== t.sku) { S[entrada ? "rte" : "rtu"] = null; Object.assign(t, rtuEstado(entrada), { sku: c.sku, man: {} }); S[entrada ? "rte" : "rtu"] = t; }
@@ -4775,13 +4781,35 @@ async function vistaRotulos(el, p, vigente, entrada) {
       const v = rteVh(), x = placaN(v.placa);
       $("#rtPlH", el).textContent = x && !placaOk(x) ? "REVISA LA PLACA (EJ: ABC123)" : "";
       const hh = v.hasta ? new Date(v.hasta).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s+/g, " ") : "";
-      $("#rtVh", el).innerHTML = v.hasta ? `<span>Placa y verificador se quedan para el siguiente producto · se borran solos a las <b>${h(hh)}</b> si no se usan</span><button type="button" class="link" id="rtVhX">✕ OTRO VEHÍCULO</button>` : "";
+      $("#rtVh", el).innerHTML = v.hasta ? `<span>La placa y el verificador se quedan para el siguiente producto del mismo vehículo · se borran solos a las <b>${h(hh)}</b> si no se usan.</span>` : "";
+      $("#rtVhX", el).classList.toggle("hidden", !(pl.value || vf.value));
+      $("#rtVeh", el).classList.toggle("rt-veh-on", !!(placaOk(x) && (vf.value || !(S.verifs || []).length)));
+      pintarChk();
+    };
+    // Lo que falta para imprimir, siempre a la vista (cada punto lleva al campo)
+    pintarChk = () => {
+      const b = $("#rtChk", el); if (!b) return;
+      const vh = rteVh(), x = placaN(vh.placa), fl = [];
+      if (!a || !a.c) fl.push(["PRODUCTO", "rtPr"]);
+      if (!t.vence) fl.push(["FECHA DE VENCIMIENTO", "rtV"]);
+      if (!numN()) fl.push(["COPIAS (UNA POR ESTIBA)", "rtN"]);
+      if (!placaOk(x)) fl.push([x ? "PLACA VÁLIDA (EJ: ABC123)" : "PLACA DEL VEHÍCULO", "rtPl"]);
+      if ((S.verifs || []).length && !vh.verif) fl.push(["VERIFICADOR", "rtVf"]);
+      b.className = "rt-chk " + (fl.length ? "rt-chk-no" : "rt-chk-si");
+      b.innerHTML = fl.length ? `<div class="rt-chk-t">⚠️ ${fl.length === 1 ? "FALTA 1 DATO" : `FALTAN ${fl.length} DATOS`} PARA IMPRIMIR</div><div class="rt-chk-l">${fl.map(([t2, id]) => `<button type="button" data-ir="${id}">${t2}</button>`).join("")}</div>`
+        : `<div class="rt-chk-t">✓ TODO LISTO: YA PUEDES IMPRIMIR</div>`;
+    };
+    $("#rtChk", el).onclick = e => {
+      const b = e.target.closest("[data-ir]"); if (!b) return;
+      let f = $("#" + b.dataset.ir, el); if (!f) return;
+      if (b.dataset.ir === "rtV") f = f.parentNode.querySelector(".fecha-txt") || f;
+      f.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => f.focus(), 250);
     };
     pl.addEventListener("input", () => { rteVhPoner({ placa: pl.value }); avisoPlaca(); clearTimeout(tPrev); tPrev = setTimeout(previa, 150); });
     pl.addEventListener("blur", () => { const x = placaN(pl.value); if (x) { pl.value = x; rteVhPoner({ placa: x }); } avisoPlaca(); });
-    $("#rtVh", el).onclick = e => {
-      if (!e.target.closest("#rtVhX")) return;
+    $("#rtVhX", el).onclick = () => {
       ls.del("rteVh"); pl.value = ""; vf.value = ""; avisoPlaca(); previa(); pl.focus();
+      toast("Listo: escribe la placa del nuevo vehículo y escoge el verificador", "ok", 3000);
     };
     // Pasados los 10 minutos sin usarlos se borran también de la pantalla
     const reloj = setInterval(() => {
@@ -4793,13 +4821,35 @@ async function vistaRotulos(el, p, vigente, entrada) {
       const vv = rteVh().verif;
       if (vv && !S.verifs.some(v => String(v.id) === String(vv))) rteVhPoner({ verif: "" });
       const sel = rteVh().verif;
-      vf.innerHTML = S.verifs.length ? `<option value="">VERIFICADOR</option>` + S.verifs.map(v => `<option value="${h(v.id)}" ${String(v.id) === String(sel) ? "selected" : ""}>${h(trjMay(v.nombre))}</option>`).join("")
-        : `<option value="">SIN VERIFICADORES</option>`;
-      vf.disabled = !S.verifs.length;
-      $("#rtVfH", el).textContent = S.verifs.length ? "" : puede("administrador") ? "AGRÉGALOS EN ADMINISTRACIÓN → VERIFICADORES" : "EL ADMINISTRADOR LOS AGREGA";
+      vf.innerHTML = (S.verifs.length ? `<option value="">ESCOGE…</option>` + S.verifs.map(v => `<option value="${h(v.id)}" ${String(v.id) === String(sel) ? "selected" : ""}>${h(trjMay(v.nombre))}</option>`).join("")
+        : `<option value="">SIN VERIFICADORES</option>`) + `<option value="__nuevo">＋ AGREGAR VERIFICADOR…</option>`;
+      $("#rtVfH", el).textContent = S.verifs.length ? "" : "TODAVÍA NO HAY: AGRÉGALO";
+      avisoPlaca();
       if (a) previa();
     };
-    vf.onchange = () => { rteVhPoner({ verif: vf.value }); avisoPlaca(); previa(); };
+    // Verificador nuevo (si no está en la lista): queda escogido de una vez
+    const agregarVerif = () => {
+      const c = abrirModal(`<h3>＋ Agregar verificador</h3><p class="small muted">Escribe su nombre completo. Frecs le crea un código corto: en el rótulo sale el código, no el nombre.</p>
+        <label class="field"><span>Nombre completo</span><input type="text" id="vnN" maxlength="80" autocomplete="off" placeholder="Ej: Carlos Pérez"></label>
+        <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="vnOk">Agregar y escoger</button></div>`);
+      const inp = $("#vnN", c); setTimeout(() => inp.focus(), 50);
+      const ok = async () => {
+        const n = inp.value.trim().replace(/\s+/g, " ");
+        if (n.length < 3) { toast("Escribe el nombre completo.", "warn"); inp.focus(); return; }
+        const b = $("#vnOk", c); ocupado(b, true);
+        try {
+          const r = await api("webVerifAgregar", n);
+          ls.setJ("verifsLista", r.lista); rteVhPoner({ verif: String(r.id) }); pintarVerifs(r.lista);
+          ocupado(b, false); cerrarModal(true); avisoPlaca(); previa(); toast(`${trjMay(n)} quedó escogido como verificador`, "ok", 3000);
+        } catch (er) { ocupado(b, false); toast(er.red || er.tarde ? "Sin internet: para agregar un verificador se necesita conexión." : er.message, "bad", 6000); }
+      };
+      $("#vnOk", c).onclick = ok; inp.addEventListener("keydown", e => { if (e.key === "Enter") ok(); });
+    };
+    $("#rtVfAdd", el).onclick = agregarVerif;
+    vf.onchange = () => {
+      if (vf.value === "__nuevo") { vf.value = rteVh().verif || ""; return agregarVerif(); }
+      rteVhPoner({ verif: vf.value }); avisoPlaca(); previa();
+    };
     if (!S.verifs) S.verifs = ls.getJ("verifsLista", null);
     if (S.verifs) pintarVerifs(S.verifs);
     api("webVerificadores").then(l => { ls.setJ("verifsLista", l); if (S.vista === vista) pintarVerifs(l); }).catch(() => { if (!S.verifs) pintarVerifs([]); });

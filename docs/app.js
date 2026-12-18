@@ -4883,7 +4883,26 @@ async function vistaRotulos(el, p, vigente, entrada) {
   const numN = () => { const n = trjEnt(t.n); return n && n > 0 ? Math.min(200, n) : 0; };
   // En T1 la vista previa ya trae el pie (el código del verificador sale al imprimir)
   const conPie = (d, cod, sello) => entrada ? Object.assign(d, { pie: { placa: placaN(rteVh().placa), impreso: sello || "", verif: cod || "" } }) : d;
-  const previa = () => { const n = entrada ? numN() : 0; trjPrevia($("#rtPrev", el), marcaHtml(conPie(Object.assign(rtuDatos(t, a, 1, entrada), n ? { cont: `1/${n}` } : {}), rteVh().verif ? "••••" : "", "AL IMPRIMIR"))); };
+  // En T1 el rótulo no se ve hasta que estén todos los datos (producto, vencimiento, copias, placa y verificador):
+  // así nadie toma captura de un rótulo a medias y lo imprime sin registrar.
+  const faltanT1 = () => {
+    const vh = rteVh(), x = placaN(vh.placa), f = [];
+    if (!a || !a.c) f.push("producto");
+    if (!t.vence) f.push("fecha de vencimiento");
+    if (!numN()) f.push("copias");
+    if (!placaOk(x)) f.push("placa");
+    if ((S.verifs || []).length && !vh.verif) f.push("verificador");
+    return f;
+  };
+  const previa = () => {
+    const n = entrada ? numN() : 0, pv = $("#rtPrev", el); if (!pv) return;
+    trjPrevia(pv, marcaHtml(conPie(Object.assign(rtuDatos(t, a, 1, entrada), n ? { cont: `1/${n}` } : {}), rteVh().verif ? "••••" : "", "AL IMPRIMIR")));
+    const f = entrada ? faltanT1() : [];
+    if (f.length) {
+      // Se quita lo que se pintó: la tapa no deja nada debajo que se pueda capturar
+      pv.innerHTML = `<div class="rt-tapa"><div><b>🔒 Completa los datos para ver el rótulo</b><span>Falta: ${h(f.join(", "))}</span></div></div>`;
+    }
+  };
   const pintarMas = trjMas(el, "rtMasB", "rtMas", AUTOS, t, entrada ? "rteMas" : "rtuMas");
   let pintarChk = () => {};
   const pintar = desde => {

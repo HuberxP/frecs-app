@@ -4409,7 +4409,9 @@ const TRJ_TIPOS = {
   TRANSPORTE: { b: "P. TRANSPORTE", titulo: "PRUEBA DE TRANSPORTE", altoT: 265.5, uni: false, lab: 40, centro: false, bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)" },
   CUARENTENA: { b: "CUARENTENA", titulo: "INSPECCION / CUARENTENA / PRUEBA", altoT: 265.5, uni: false, lab: 40, centro: true, bloqueo: "IGUAL A LA FECHA DE ENVASADO" },
   CALIDAD: { b: "CALIDAD", titulo: "PNC CALIDAD", altoT: 145.5, uni: true, lab: 36, centro: false, lote: "a. CODIGO DE LOTE (completo, legible)", desc: "b. SKU + DESCRIPCION DEL PRODUCTO", bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)" },
-  FRESCURA: { b: "FRESCURA", titulo: "PNC FRESCURA", altoT: 145.5, uni: true, lab: 36, centro: false, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" }
+  FRESCURA: { b: "FRESCURA", titulo: "PNC FRESCURA", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" },
+  // Sixpacks sueltos que el cliente quiere en bandeja: se mandan al CRM para volverlos a armar. Mismos datos que PNC frescura.
+  BANDEJAS: { b: "BANDEJAS", titulo: "HACER BANDEJAS", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" }
 };
 function trjEstado() {
   // Por defecto PNC Calidad y por estiba
@@ -4426,10 +4428,10 @@ function trjCalcular(t) {
   a.env = t.man.env ? t.env : (t.vence && vida ? trjMenos(t.vence, vida) : "");
   a.ayuda.env = vida ? `VENCIMIENTO − ${fm(vida)} DÍAS DE VIDA ÚTIL` : "";
   if (t.man.bloq) a.bloq = t.bloq;
-  else if (t.tipo === "FRESCURA") a.bloq = t.vence && t2 !== null ? trjMenos(t.vence, t2) : "";
+  else if (T.fres) a.bloq = t.vence && t2 !== null ? trjMenos(t.vence, t2) : "";
   else if (t.tipo === "CUARENTENA") a.bloq = a.env;
   else a.bloq = trjHoy();
-  a.ayuda.bloq = t.tipo === "FRESCURA" ? (t2 !== null ? `VENCIMIENTO − ${fm(t2)} DÍAS DE T2` : "") : T.bloqueo;
+  a.ayuda.bloq = T.fres ? (t2 !== null ? `VENCIMIENTO − ${fm(t2)} DÍAS DE T2` : "") : T.bloqueo;
   const pal = trjEnt(t.pallets), sue = trjEnt(t.sueltas) || 0;
   // Cajas = pallets × cajas por estiba (+ las sueltas en el bolsillo); al cambiar los pallets cambian las cajas y las unidades
   const sueM = t.modo === "bolsillo" ? sue : 0;
@@ -4447,7 +4449,7 @@ function trjCalcular(t) {
     if (!vida) a.falta.push("VIDA ÚTIL");
     if (!cpe) a.falta.push("CANT X ESTIBAS");
     if (T.uni && !fac) a.falta.push("FACTOR CAJAS");
-    if (t.tipo === "FRESCURA" && t2 === null) a.falta.push("DÍAS DE T2");
+    if (T.fres && t2 === null) a.falta.push("DÍAS DE T2");
   }
   return a;
 }

@@ -5687,6 +5687,30 @@ function audInformeHtml(a, img) {
     </tbody></table></div>
     <h4>📊 Estadísticas</h4>${audStatsHtml(s)}</div>`;
 }
+// Informe completo: todas las zonas escogidas en una sola tabla (orden ascendente) con las estadísticas al final
+function audInformeGeneralHtml(auds) {
+  const L = auds.flatMap(a => a.lineas || []), T = audStats(L), quien = [...new Set(auds.flatMap(audAuditores))];
+  return `<div class="aud-inf">
+    <div class="aud-inf-cab"><div><b>🧾 Informe completo de auditoría bodega</b>
+      <div class="small">Zonas: <b>${h(auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", "))}</b> · Auditaron: <b>${h(quien.join(", "))}</b></div>
+      <div class="small aud-inf-ay">Atrás = fecha del aplicativo · Adelante = la que tiene el módulo al frente</div></div><span class="aud-logo">Frecs!</span></div>
+    <div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Atrás (aplicativo)</th><th>Adelante</th><th>Resultado</th></tr></thead><tbody>
+      ${audOrden(L).map(l => { const x = audRes(l); return `<tr class="aud-t-${x.e}"><td><b>${h(l.m)}</b></td><td>${h(l.s)} · ${h(trjMay(l.p))}${l.nota ? `<div class="aud-nota">${h(l.nota)}</div>` : ""}</td><td><b>${l.extra ? "—" : audDmy(l.sv)}</b></td><td>${l.no ? "No está" : audDmy(l.fv)}</td><td><span class="aud-ic aud-ic-${x.cumple === true ? "si" : x.cumple === false ? "no" : "nd"}">${x.ic}</span> ${h(x.txt)}</td></tr>`; }).join("")}
+    </tbody></table></div>
+    <h4>📊 Estadísticas generales</h4>${audStatsHtml(T)}
+    ${auds.length > 1 ? `<h4>Por zona</h4><div class="aud-tab-w"><table class="aud-tab aud-tab-z"><thead><tr><th>Zona</th><th>Revisadas</th><th>✓ Cumplen</th><th>Corregir FEFO</th><th>Separar</th><th>No está</th><th>Sin revisar</th><th>Cumplimiento</th></tr></thead><tbody>
+      ${auds.map(a => { const z = audStats(a.lineas); return `<tr><td><b>${h(a.zona)}${a.rango ? ` (${h(a.rango)})` : ""}</b></td><td>${z.rev}/${z.tot}</td><td>${z.cumplen}</td><td>${z.fefo}</td><td>${z.separar}</td><td>${z.no}</td><td>${z.pend}</td><td><b>${z.pct}%</b></td></tr>`; }).join("")}
+      <tr class="aud-tot"><td><b>TOTAL</b></td><td>${T.rev}/${T.tot}</td><td>${T.cumplen}</td><td>${T.fefo}</td><td>${T.separar}</td><td>${T.no}</td><td>${T.pend}</td><td><b>${T.pct}%</b></td></tr></tbody></table></div>` : ""}
+  </div>`;
+}
+function audTextoGeneral(auds) {
+  const L = auds.flatMap(a => a.lineas || []), T = audStats(L), f = [];
+  f.push("🧾 INFORME COMPLETO · AUDITORÍA BODEGA");
+  f.push(`Zonas: ${auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ")} · Auditaron: ${[...new Set(auds.flatMap(audAuditores))].join(", ")}`, "");
+  audOrden(L).forEach(l => { const x = audRes(l); f.push(`${x.ic} ${l.m} · ${l.s} ${trjMay(l.p)} · atrás ${audDmy(l.sv)} · frente ${l.no ? "no está" : audDmy(l.fv)} · ${x.txt}`); });
+  f.push("", `📊 Revisadas ${T.rev}/${T.tot} · ✓ Cumplen ${T.cumplen} · ✗ No cumplen ${T.noCumplen} (corregir FEFO ${T.fefo}, separar productos ${T.separar}) · No está ${T.no} · Sin revisar ${T.pend} · Cumplimiento ${T.pct}%`);
+  return f.join("\n");
+}
 // PDF (una auditoría o el informe general de varias zonas): tabla por zona, estadísticas y quién auditó
 async function audPdf(auds, general) {
   await trjCargarLibs();
@@ -5779,7 +5803,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
         <div class="aud-zs">${zonas().map(x => `<button type="button" class="aud-z" data-z="${h(x.z)}"><b>${h(x.z)}</b><small>${x.n} ${x.n === 1 ? "módulo" : "módulos"}</small></button>`).join("")}</div>
         <div class="aud-rango small"><span>Solo un tramo (opcional): del</span><input type="number" id="audD" min="1" inputmode="numeric" placeholder="1"><span>al</span><input type="number" id="audH" min="1" inputmode="numeric" placeholder="último"></div></div>
       ${bor && (!bor.id || (bor._pend || []).length) && bor.estado === "ABIERTA" ? `<div class="card aud-bor"><b>📝 Cambios sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
-      <div class="card"><div class="aud-lcab"><h3>Auditorías</h3><button class="btn sm primary" id="audGen">📄 Informe general (PDF)</button></div><div id="audL">${loader()}</div></div>`;
+      <div class="card"><div class="aud-lcab"><h3>Auditorías</h3><button class="btn sm primary" id="audGen">📊 Informe completo</button></div><div id="audL">${loader()}</div></div>`;
     $("#audGen", el).onclick = () => informeGeneral();
     $("#audBor", el) && ($("#audBor", el).onclick = async () => {
       if (bor.id) { try { return abrirAud(await api("webAuditoria", bor.id)); } catch (e) {} }
@@ -5788,11 +5812,24 @@ VISTAS.auditoria = async (el, p, vigente) => {
     $$(".aud-z", el).forEach(b => b.onclick = () => nueva(b.dataset.z));
     try { lista = await api("webAuditorias"); } catch (e) { if (vigente() && $("#audL", el)) $("#audL", el).innerHTML = `<div class="small muted">${e.red ? "Sin conexión: no se pudo traer el historial." : h(e.message)}</div>`; return; }
     if (!vigente() || !$("#audL", el)) return;
+    pintarLista();
+  };
+  const pintarLista = () => {
+    if (!$("#audL", el)) return;
     $("#audL", el).innerHTML = lista.length ? lista.map(x => { const rs = x.resumen || {};
-      return `<button type="button" class="aud-it" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.cancelada ? "❌ cancelada" : x.estado === "ABIERTA" ? "🟡 abierta · cualquiera puede ayudar" : "✅ cerrada"}</b>
-        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${x.estado === "ABIERTA" && x.editada_por && x.editada_por !== x.creada_por ? ` · última edición: ${h(x.editada_por)}` : ""}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.pct || 0}% cumplimiento · ${rs.tapa || 0} por corregir FEFO` : ""}</small></span></button>`; }).join("")
+      return `<div class="aud-it"><button type="button" class="aud-it-ab" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.cancelada ? "❌ cancelada" : x.estado === "ABIERTA" ? "🟡 abierta · cualquiera puede ayudar" : "✅ cerrada"}</b>
+        <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${x.estado === "ABIERTA" && x.editada_por && x.editada_por !== x.creada_por ? ` · última edición: ${h(x.editada_por)}` : ""}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.pct || 0}% cumplimiento · ${rs.tapa || 0} por corregir FEFO` : ""}</small></span></button>
+        <button type="button" class="aud-it-del" data-del="${x.id}" title="Eliminar del historial" aria-label="Eliminar auditoría">🗑</button></div>`; }).join("")
       : `<div class="small muted">Todavía no hay auditorías.</div>`;
     $("#audL", el).onclick = async e => {
+      const d = e.target.closest("[data-del]");
+      if (d) {
+        const x = lista.find(y => String(y.id) === d.dataset.del); if (!x) return;
+        if (!(await confirmar("¿Eliminar esta auditoría?", `Zona ${x.zona} del ${fechaCorta(x.creada_en)} (${x.creada_por}). Sale del historial y de los informes.${x.estado === "ABIERTA" && !x.cancelada ? " Como está abierta, también queda cancelada para todos." : ""}`, "Eliminar", true))) return;
+        try { lista = await api("webAuditoriaEliminar", x.id); toast("Auditoría eliminada", "ok"); pintarLista(); }
+        catch (er) { toast(er.red || er.tarde ? "Se necesita internet para eliminar." : er.message, "bad", 6000); }
+        return;
+      }
       const b = e.target.closest("[data-id]"); if (!b) return;
       try { const x = await api("webAuditoria", Number(b.dataset.id)); abrirAud(x, x.estado !== "ABIERTA"); } catch (er) { toast(er.message, "bad", 5000); }
     };
@@ -5803,9 +5840,9 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!ls_.length) { toast("Todavía no hay auditorías para el informe.", "warn"); return; }
     const visto = new Set(), pre = new Set();
     ls_.forEach(x => { const k = x.zona + "|" + (x.rango || ""); if (!visto.has(k)) { visto.add(k); pre.add(x.id); } });
-    const c = abrirModal(`<h3>📄 Informe general (PDF)</h3><p class="small muted">Escoge las auditorías que van en el informe. Ya quedó marcada la más reciente de cada zona.</p>
+    const c = abrirModal(`<h3>📊 Informe completo</h3><p class="small muted">Escoge las zonas (auditorías) que van en el informe. Ya quedó marcada la más reciente de cada zona.</p>
       <div class="aud-gl">${ls_.map(x => `<label class="check aud-gi"><input type="checkbox" value="${x.id}" ${pre.has(x.id) ? "checked" : ""}><span><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""}</b> · ${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)} · ${x.estado === "ABIERTA" ? "abierta" : "cerrada"}${x.resumen && x.resumen.tot ? ` · ${x.resumen.rev}/${x.resumen.tot}` : ""}</span></label>`).join("")}</div>
-      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="agOk">Crear PDF</button></div>`, { wide: true });
+      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="agOk">Ver informe</button></div>`, { wide: true });
     $("#agOk", c).onclick = async () => {
       const ids = $$(".aud-gl input:checked", c).map(i => Number(i.value));
       if (!ids.length) { toast("Escoge al menos una auditoría.", "warn"); return; }
@@ -5813,9 +5850,18 @@ VISTAS.auditoria = async (el, p, vigente) => {
       try {
         const auds = await Promise.all(ids.map(id => api("webAuditoria", id)));
         auds.sort((x, y) => ordenMod(x.zona, y.zona) || String(x.rango || "").localeCompare(String(y.rango || "")));
-        const f = await audPdf(auds, true); ocupado(b, false); cerrarModal(true);
-        const r = await rotCompartir([f], "Informe general de auditoría bodega"); if (r === "descargado") toast("PDF descargado", "ok");
-      } catch (e) { ocupado(b, false); toast(e.red || e.tarde ? "Se necesita internet para traer las auditorías." : (e.message || "No se pudo crear el PDF."), "bad", 6000); }
+        ocupado(b, false); cerrarModal(true); setTimeout(() => verGeneral(auds), 150);
+      } catch (e) { ocupado(b, false); toast(e.red || e.tarde ? "Se necesita internet para traer las auditorías." : (e.message || "No se pudo traer las auditorías."), "bad", 6000); }
+    };
+  };
+  const verGeneral = auds => {
+    const c = abrirModal(`${audInformeGeneralHtml(auds)}
+      <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="igCop">📋 Texto</button><button class="btn primary" id="igPdf">📄 PDF</button></div>`, { wide: true });
+    $("#igCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTextoGeneral(auds)); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
+    $("#igPdf", c).onclick = async () => {
+      const b = $("#igPdf", c); ocupado(b, true);
+      try { const f = await audPdf(auds, true); ocupado(b, false); const r = await rotCompartir([f], "Informe completo de auditoría bodega"); if (r === "descargado") toast("PDF descargado", "ok"); }
+      catch (e) { ocupado(b, false); toast(e.message || "No se pudo crear el PDF.", "bad"); }
     };
   };
   const nueva = z => {
@@ -5946,11 +5992,13 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const mods = [...new Set(a.lineas.map(l => l.m))].sort(ordenMod);
     el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
       <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
-        <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias</span>
-        <span class="small muted" id="audG">${cerr ? (a.cancelada ? `❌ Cancelada por ${h(a.cancelada_por || "")}` : `Cerrada por ${h(a.cerrada_por || "")}`) : h(estadoG)}</span></div>
-        ${cerr ? "" : `<div class="aud-equipo small">👥 Otros pueden ayudar abriendo esta auditoría en su Frecs. <span id="audU">${ultTxt()}</span></div>`}
-        <div class="aud-bar-b">${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>`}
-          <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button><button class="btn sm aud-cancel" id="audCan">🗑 Cancelar auditoría</button>`}</div></div>
+        <div class="aud-bar-t"><span>${barTxt(an)}</span><button type="button" class="aud-bar-tog" id="audTog" aria-expanded="${barAb}" title="${barAb ? "Menos" : "Más"}">${barAb ? "▴" : "▾"}</button></div>
+        <div class="aud-bar-b"><button class="btn sm primary" id="audInf">📊 Informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Añadir</button><button class="btn sm aud-cancel" id="audCan">🗑 Cancelar</button>`}</div>
+        <div class="aud-bar-mas ${barAb ? "" : "hidden"}">
+          <div class="small muted" id="audG">${cerr ? (a.cancelada ? `❌ Cancelada por ${h(a.cancelada_por || "")}` : `Cerrada por ${h(a.cerrada_por || "")}`) : h(estadoG)}</div>
+          ${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>
+          <div class="aud-equipo small">👥 Otros pueden ayudar abriendo esta auditoría en su Frecs. <span id="audU">${ultTxt()}</span></div>`}
+        </div></div>
       <div class="aud-cols"><span>MÓDULO · PRODUCTO · FECHA (APLICATIVO)</span><span>FECHA AL FRENTE</span></div>
       <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Nada que mostrar.</div>`}</div>`;
     window.scrollTo(0, y);
@@ -6001,10 +6049,12 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!refMod(l.m)) return pintar();
     barra();
   };
+  let barAb = !!ls.getJ("audBarAb", false);
+  const barTxt = an => { const st = audStats(a.lineas); return `<b>${st.rev}/${st.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos${st.noCumplen ? ` · <b class="aud-mal">${st.noCumplen}</b> por corregir` : ""}`; };
   const barra = () => {
     const an = audAnalizar(a);
     const bt = $(".aud-bar-t span", el), pr = $(".aud-prog i", el);
-    if (bt) bt.innerHTML = `<b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias`;
+    if (bt) bt.innerHTML = barTxt(an);
     if (pr) pr.style.width = `${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%`;
   };
   const agregar = m => {
@@ -6069,6 +6119,11 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!a) return;
     if (e.target.id === "audVolver") { clearTimeout(tGuardar); if (abierta() && (sucio.size || quitados.size)) guardar(true); return inicio(); }
     if (e.target.id === "audInf") return informe();
+    if (e.target.closest && e.target.closest("#audTog")) {
+      barAb = !barAb; ls.setJ("audBarAb", barAb);
+      const m = $(".aud-bar-mas", el), t = $("#audTog", el); if (m) m.classList.toggle("hidden", !barAb); if (t) { t.textContent = barAb ? "▴" : "▾"; t.setAttribute("aria-expanded", barAb); }
+      return;
+    }
     if (e.target.id === "audMod") return agregarModulo();
     if (e.target.id === "audCan") {
       if (!(await confirmar("¿Cancelar esta auditoría?", "Deja de estar abierta para todos y queda en el historial como cancelada. No se puede deshacer.", "Cancelar auditoría", true))) return;

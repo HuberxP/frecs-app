@@ -2448,3 +2448,32 @@ html[data-tema="claro"] .aud-cancel { color: #c5221f !important; }
 @media (min-width: 700px) { .aud-r { grid-template-columns: 90px minmax(0, 1fr) 150px auto; grid-template-areas: "mod prod fecha der" "mod prod fecha res" "nota nota nota nota"; align-items: center; }
   .aud-r-prod { -webkit-line-clamp: 2; } .aud-r-res { text-align: right; } }
 @media (max-width: 400px) { .aud-r-der .fecha-txt { width: 104px !important; font-size: 13.5px; padding: 4px 4px; } .aud-r-b { min-width: 32px; height: 36px; } }
+/* Barra de la auditoría: compacta, 3 botones en una línea y lo demás desplegable */
+.aud-bar { padding: 8px 10px; }
+.aud-bar-t { align-items: center; margin-top: 4px; }
+.aud-bar-tog { margin-left: auto; width: 30px; height: 26px; border-radius: 8px; border: 1px solid var(--line, #445); background: transparent; color: inherit; font-size: 14px; cursor: pointer; }
+.aud-bar-b { flex-wrap: nowrap; gap: 6px; margin-top: 6px; } .aud-bar-b .btn { flex: 1 1 0; min-width: 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; justify-content: center; }
+.aud-bar-mas { display: grid; gap: 6px; margin-top: 8px; } .aud-bar-mas.hidden { display: none; }
+.aud-mal { color: #ff6b5e; } html[data-tema="claro"] .aud-mal { color: #c5221f; }
+/* Módulo completo: verde claro */
+.aud-m.aud-m-ok { background: #dcf3e4 !important; border-color: #9fd5b3 !important; }
+.aud-m.aud-m-ok .aud-r.aud-e-ok, .aud-m.aud-m-ok .aud-r.aud-e-corta { background: transparent; }
+/* Historial con botón eliminar */
+.aud-it { display: flex; align-items: stretch; gap: 6px; padding: 0; cursor: default; }
+.aud-it-ab { flex: 1; display: flex; gap: 10px; align-items: center; text-align: left; padding: 9px 10px; background: transparent; border: 0; color: inherit; cursor: pointer; min-width: 0; }
+.aud-it-del { flex: none; width: 44px; border: 0; border-left: 1px solid var(--line, #334); background: transparent; color: inherit; font-size: 16px; cursor: pointer; border-radius: 0 10px 10px 0; }
+.aud-it-del:hover { background: rgba(217,48,37,.15); }
+/* Informe en pantalla: fondo claro (que se distinga del azul de la app) y filas intercaladas */
+#modalCard .aud-inf { background: #ffffff; color: #1f2430; border-radius: 12px; padding: 12px; }
+#modalCard .aud-inf-cab { background: #e9edf3; margin: -12px -12px 10px; padding: 12px; border-radius: 12px 12px 0 0; }
+#modalCard .aud-inf .small, #modalCard .aud-inf .muted { color: #4a5263; }
+#modalCard .aud-inf h4 { color: #1f2430; }
+#modalCard .aud-tab th { background: #1d3fcf; color: #fff; opacity: 1; border-bottom: 0; }
+#modalCard .aud-tab td { border-bottom: 1px solid #e3e7ee; color: #1f2430; }
+#modalCard .aud-tab tbody tr:nth-child(odd) td { background: #ffffff; } #modalCard .aud-tab tbody tr:nth-child(even) td { background: #f1f4f8; }
+#modalCard .aud-tab tbody tr.aud-t-tapa td, #modalCard .aud-tab tbody tr.aud-t-extra td { background: #fde8e6; }
+#modalCard .aud-tab tr.aud-tot td { background: #e9edf3 !important; font-weight: 700; }
+#modalCard .aud-k { background: #eef1f6; color: #1f2430; } #modalCard .aud-k.ok { background: #d7f5e3; color: #0b4d2b; } #modalCard .aud-k.warn { background: #fff4cc; color: #3b2a00; } #modalCard .aud-k.mal { background: #fce8e6; color: #a50e0e; }
+#modalCard .aud-logo { color: #8a94a6; }
+.aud-tab-z { min-width: 600px; }
+@media (max-width: 560px) { #modalCard .aud-tab { font-size: 11.5px; min-width: 470px; } #modalCard .aud-tab td, #modalCard .aud-tab th { padding: 4px 5px; } }

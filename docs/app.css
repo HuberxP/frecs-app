@@ -2411,3 +2411,40 @@ html[data-tema="claro"] .aud-cancel { color: #c5221f !important; }
 .aud-r-der .aud-r-res { grid-column: 1 / -1; }
 .aud-r-der .aud-r-v { grid-column: 1 / 3; }
 .aud-r-prod { overflow-wrap: anywhere; padding-right: 2px; }
+/* Auditoría: módulos separados con fondo gris claro (sin colores por módulo) */
+.aud-ms { gap: 10px; }
+.aud-m { background: #eceff3 !important; color: #1f2430; border-left: 0 !important; border: 1px solid #cfd5de !important; border-radius: 12px; }
+.aud-m .aud-r { border-bottom: 1px solid #d5dbe3; }
+.aud-m .aud-r-mod b { color: #1f2430; font-size: 16px; }
+.aud-m .aud-r-add { border-color: #1d3fcf; color: #1d3fcf; background: #fff; }
+.aud-m .aud-r-prod { color: #3a4150; }
+.aud-m .aud-r-f { font-size: 14.5px; } .aud-m .aud-r-f b { font-weight: 900; color: #111; font-size: 15.5px; }
+.aud-r-atras { font-size: 10.5px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
+.aud-m .aud-r-der .fecha-txt { background: #fff; color: #111; border: 1.5px solid #9aa3af; }
+.aud-m .aud-r-b { background: #fff; border: 1.5px solid #9aa3af; color: #1f2430; }
+.aud-m .aud-r-b[data-a="igual"] { border-color: #1aa260; color: #13804b; }
+.aud-r-ok { font-size: 18px !important; } .aud-r-ok:disabled { opacity: .35; cursor: default; }
+.aud-m .aud-r-ok.on { background: #1aa260; border-color: #1aa260; color: #fff; }
+.aud-r-ok.pulso { border-color: #1aa260 !important; color: #13804b !important; animation: audPulso 1s ease-in-out infinite; }
+@keyframes audPulso { 50% { box-shadow: 0 0 0 4px rgba(26,162,96,.35); } }
+.aud-m .aud-r-v { color: #1f2430; }
+.aud-m .aud-r.aud-e-ok, .aud-m .aud-r.aud-e-corta { background: rgba(26,162,96,.13); } .aud-m .aud-r.aud-e-tapa { background: rgba(217,48,37,.13); }
+.aud-m .aud-r.aud-e-extra { background: rgba(242,153,0,.16); } .aud-m .aud-r.aud-e-no { background: rgba(120,130,150,.16); }
+.aud-m .aud-r-res { color: #2a3140; } .aud-m .aud-r.aud-e-tapa .aud-r-res { color: #b3261e; }
+.aud-m .aud-r-nota { color: #3a4150; }
+.aud-r-der { grid-template-columns: auto auto auto auto; }
+.aud-ic { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-weight: 900; font-size: 12px; color: #fff; background: #8a94a6; }
+.aud-ic-si { background: #1aa260; } .aud-ic-no { background: #d93025; }
+.aud-t-tapa td, .aud-t-extra td { background: rgba(217,48,37,.08); } .aud-t-tapa td:last-child, .aud-t-extra td:last-child { color: #d93025; font-weight: 700; }
+.aud-lcab { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; } .aud-lcab h3 { margin: 0; }
+.aud-gl { display: grid; gap: 6px; max-height: 55vh; overflow: auto; margin: 8px 0; } .aud-gi { align-items: flex-start; }
+@media (max-width: 400px) { .aud-r-der .fecha-txt { width: 98px !important; } .aud-r-b { min-width: 30px; } }
+/* Fila de auditoría: arriba módulo y fecha al frente; abajo producto, fecha de atrás y resultado */
+.aud-r { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "mod der" "prod prod" "fecha res" "nota nota"; gap: 2px 10px; }
+.aud-r-mod { grid-area: mod; } .aud-r-der { grid-area: der; grid-template-columns: auto auto auto auto; gap: 4px; max-width: none; }
+.aud-r-prod { grid-area: prod; -webkit-line-clamp: 1; } .aud-r-f { grid-area: fecha; } .aud-r-res { grid-area: res; align-self: center; width: auto; }
+.aud-r-nota { grid-area: nota; }
+.aud-r-der .aud-r-v { grid-column: auto; }
+@media (min-width: 700px) { .aud-r { grid-template-columns: 90px minmax(0, 1fr) 150px auto; grid-template-areas: "mod prod fecha der" "mod prod fecha res" "nota nota nota nota"; align-items: center; }
+  .aud-r-prod { -webkit-line-clamp: 2; } .aud-r-res { text-align: right; } }
+@media (max-width: 400px) { .aud-r-der .fecha-txt { width: 104px !important; font-size: 13.5px; padding: 4px 4px; } .aud-r-b { min-width: 32px; height: 36px; } }

@@ -2297,7 +2297,7 @@ body.con-aviso:not(.con-sync) #syncBtn, body.con-aviso:not(.con-sync) [data-tg],
   background: #fff4cc; border: 2px solid #f29900; color: #3b2a00; font-size: 13px; }
 .eqt1-bar.hidden { display: none; }
 .eqt1-bar button { background: #fff; border: 1.5px solid #b06000; color: #3b2a00; border-radius: 999px; padding: 5px 12px; font-weight: 800; font-size: 12px; cursor: pointer; }
-html.equipo-t1 #bottombar, html.equipo-t1 #ajFab, html.equipo-t1 #syncBtn, html.equipo-t1 #canalChip { display: none !important; }
+html.equipo-t1 #ajFab, html.equipo-t1 #syncBtn, html.equipo-t1 #canalChip { display: none !important; }
 .eqt1-bar.eqt1-ab { background: #d7f5e3; border-color: #1aa260; color: #0b4d2b; }
 .eqt1-acc { display: flex; gap: 6px; flex-wrap: wrap; }
 /* Reimprimir en Rótulos para T1 */
@@ -2381,3 +2381,33 @@ html[data-tema="claro"] .aud-add { color: #1d3fcf; }
 .aud-cancel { border-color: #d93025 !important; color: #ff8a80 !important; }
 html[data-tema="claro"] .aud-cancel { color: #c5221f !important; }
 .aud-por { margin-top: 6px; font-size: 11.5px; opacity: .7; }
+/* Auditoría: lista en filas (módulo · producto · fecha | fecha al frente) */
+.aud-cols { display: flex; justify-content: space-between; gap: 8px; padding: 0 10px 4px 14px; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; opacity: .7; }
+.aud-ms { gap: 6px; }
+.aud-m { border: 0 !important; box-shadow: none; padding: 0 !important; border-radius: 10px; overflow: hidden; background: var(--card, #17223a); border-left: 6px solid var(--mc, #4c7cf0) !important; }
+.aud-m-ok { background-image: none; }
+.aud-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid rgba(150,160,180,.18); }
+.aud-r:last-child { border-bottom: 0; }
+.aud-r-izq { min-width: 0; }
+.aud-r-mod { display: flex; align-items: center; gap: 6px; } .aud-r-mod b { color: var(--mc, #4c7cf0); font-size: 16px; }
+.aud-r-add { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--mc, #4c7cf0); background: transparent; color: var(--mc, #4c7cf0); font-weight: 800; font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
+.aud-r-prod { font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.aud-r-f { font-size: 13px; margin-top: 1px; }
+.aud-r-der { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; max-width: 220px; }
+.aud-r-der .fecha-caja { display: inline-flex; } .aud-r-der .fecha-ico { display: none; }
+.aud-r-der .fecha-txt { width: 112px; min-height: 38px; padding: 4px 8px; font-size: 14px; text-align: center; font-weight: 700; }
+.aud-r-b { min-width: 34px; height: 38px; border-radius: 8px; border: 1px solid var(--line, #445); background: rgba(150,160,180,.12); color: inherit; font-weight: 800; font-size: 16px; cursor: pointer; padding: 0 6px; }
+.aud-r-b[data-a="igual"] { border-color: #1aa260; color: #1aa260; }
+.aud-r-v { font-weight: 800; font-size: 14px; }
+.aud-r-res { width: 100%; text-align: right; font-size: 11.5px; font-weight: 800; }
+.aud-r-nota { grid-column: 1 / -1; font-size: 11.5px; opacity: .8; }
+.aud-r.aud-e-ok { background: rgba(26,162,96,.08); } .aud-r.aud-e-tapa { background: rgba(217,48,37,.12); } .aud-r.aud-e-corta, .aud-r.aud-e-extra { background: rgba(242,153,0,.10); } .aud-r.aud-e-no { background: rgba(150,160,180,.12); }
+.aud-r.aud-e-tapa .aud-r-res { color: #ff6b5e; } html[data-tema="claro"] .aud-r.aud-e-tapa .aud-r-res { color: #c5221f; }
+.aud-op { display: grid; gap: 6px; margin: 8px 0 10px; }
+@media (max-width: 400px) { .aud-r-der { max-width: 170px; } .aud-r-der .fecha-txt { width: 104px; } }
+.aud-r-der { flex-wrap: nowrap; display: grid; grid-template-columns: auto auto auto; justify-items: end; }
+.aud-r-der .fecha-caja { width: auto !important; flex: 0 0 auto; min-width: 0; }
+.aud-r-der .fecha-txt { width: 108px !important; min-width: 0 !important; }
+.aud-r-der .aud-r-res { grid-column: 1 / -1; }
+.aud-r-der .aud-r-v { grid-column: 1 / 3; }
+.aud-r-prod { overflow-wrap: anywhere; padding-right: 2px; }

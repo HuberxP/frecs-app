@@ -133,19 +133,20 @@ const EQT1_MIN = 8;
 const bodegaAbierta = () => { const x = ls.getJ("equipoT1Abre", null); return !!(x && x.hasta > Date.now()); };
 function vistaPermitida(id, rol, cfg) {
   rol = rol || (S.usuario && S.usuario.rol); if (!rol) return false;
-  if (esEquipoT1()) return id === "rotentrada" || (id === "rotulos" && bodegaAbierta());
+  // Equipo T1: tiene lo mismo que los usuarios de T1 (rol verificador), pero nunca Rótulos bodega (salvo los 8 minutos con PIN)
+  if (esEquipoT1()) { if (id === "rotulos") return bodegaAbierta(); rol = "verificador"; }
   // Las secciones que viven solo en Supabase (p. ej. Tareas) no salen en la versión de Apps Script
   // Secciones que se quitaron del menú (entrega final, consumo, merma…): ya no se abren aunque quede un enlace viejo
   if (VISTAS_QUITADAS.has(id)) return false;
   { const [, it] = itemNav(id); if (it && it.web && !window.FRECS_WEB) return false;
     // Secciones por permiso de la persona (no por rol): p. ej. consultar códigos de verificador
-    if (it && it.perm) return !!S[it.perm]; }
+    if (it && it.perm) return !esEquipoT1() && !!S[it.perm]; }
   if (rol === "administrador" && SIEMPRE_ADMIN.has(id)) return true;
   if (!rolAlcanza(id, rol)) return false;
   const o = (cfg || S.vistasRol || {})[rol];
   return o && typeof o[id] === "boolean" ? o[id] : vistaDefecto(id, rol);
 }
-const primeraVista = () => vistaPermitida("inicio") ? "inicio" : ROLES_VERIF.has(S.usuario && S.usuario.rol) && vistaPermitida("stock") ? "stock" : ((NAV.flatMap(g => g.items).find(i => vistaPermitida(i.id)) || { id: "inicio" }).id);
+const primeraVista = () => esEquipoT1() ? "rotentrada" : vistaPermitida("inicio") ? "inicio" : ROLES_VERIF.has(S.usuario && S.usuario.rol) && vistaPermitida("stock") ? "stock" : ((NAV.flatMap(g => g.items).find(i => vistaPermitida(i.id)) || { id: "inicio" }).id);
 // Sugerencias de cantidades del WMS en validación: cada persona decide (apagadas por defecto)
 const verWms = () => !!(S.usuario && S.usuario.prefs && S.usuario.prefs.wmsSug === true);
 // Switch de canal (cada persona el suyo, queda guardado hasta que lo cambie): T1, T2 (PK) o KA.
@@ -837,7 +838,7 @@ function pintarEquipoT1() {
   b.classList.toggle("eqt1-ab", !!ab);
   b.innerHTML = !on ? "" : ab
     ? `<span>🔓 <b>RÓTULOS BODEGA ABIERTO</b> por ${h(ab.por)} · se cierra solo en <b id="eqT1Rel"></b></span><span class="eqt1-acc"><button type="button" data-eqt1="bodega">Ir a Rótulos bodega</button><button type="button" data-eqt1="cerrar">Cerrar ya</button></span>`
-    : `<span>🔒 <b>EQUIPO T1</b> · en este equipo solo se hacen Rótulos para T1${eq.equipo ? ` (${h(eq.equipo)})` : ""}</span><span class="eqt1-acc"><button type="button" data-eqt1="abrir">🔓 Abrir Rótulos bodega (${EQT1_MIN} min)</button><button type="button" data-eqt1="off">Desmarcar equipo</button></span>`;
+    : `<span>🔒 <b>EQUIPO T1</b> · en este equipo no se usa Rótulos bodega (solo lo de los usuarios de T1)${eq.equipo ? ` (${h(eq.equipo)})` : ""}</span><span class="eqt1-acc"><button type="button" data-eqt1="abrir">🔓 Abrir Rótulos bodega (${EQT1_MIN} min)</button><button type="button" data-eqt1="off">Desmarcar equipo</button></span>`;
   b.classList.toggle("hidden", !on);
   relojEquipoT1();
 }
@@ -859,7 +860,7 @@ function relojEquipoT1() {
 }
 async function activarEquipoT1() {
   const c = abrirModal(`<h3>🔒 Marcar como Equipo T1</h3>
-    <p>En <b>este</b> computador o tablet solo se verá <b>Rótulos para T1</b>, sin importar qué usuario quede abierto (también un rotador o un administrador). Así nadie imprime por error en Rótulos bodega desde T1.</p>
+    <p>En <b>este</b> computador o tablet se verán solo las secciones de los usuarios de T1 (Rótulos para T1, Stock, búsqueda por SKU, Entradas de producto…) y <b>nunca Rótulos bodega</b>, sin importar qué usuario quede abierto (también un rotador o un administrador).</p>
     <p class="small muted">Se queda guardado en este equipo (también sin internet y aunque cierren sesión). Para quitarlo se pide el nombre y el PIN de un administrador.</p>
     <label class="field"><span>Nombre del equipo (opcional)</span><input type="text" id="eqN" maxlength="60" placeholder="Ej: Tablet T1 portería"></label>
     <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="eqOk">Marcar este equipo</button></div>`);
@@ -4834,7 +4835,7 @@ async function vistaRotulos(el, p, vigente, entrada) {
   // Visibles: producto, vencimiento, cajas por estiba y copias (en T1 una copia = una estiba). Lo demás va en «CAMBIAR DATOS AUTOMÁTICOS»
   const USUARIO = CAMPOS.filter(f => f.user || f.vis), AUTOS = CAMPOS.filter(f => !f.user && !f.vis);
   el.innerHTML = (entrada
-    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) (o «GUARDAR Y REGISTRAR» para imprimirlos después desde la lista, junto con otros) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Si un rótulo salió malo o borroso, usa «🔁 REIMPRIMIR»: sale igual y no registra otra entrada. En un equipo marcado como «Equipo T1» solo se ve esta sección; Rótulos bodega se abre 8 minutos con el PIN de un rotador o un administrador.")
+    ? cab("RÓTULOS PARA T1", "Para el producto que entra a bodega: escoge el producto, la fecha de vencimiento, revisa las cajas por estiba y pon las copias (una por estiba). Al tocar IMPRIMIR Y REGISTRAR queda la entrada en «Entradas de producto» (Historial) (o «GUARDAR Y REGISTRAR» para imprimirlos después desde la lista, junto con otros) y salen tantos rótulos como estibas (todos con ESTIBA # 1 y, abajo a la derecha en pequeño, el conteo 1/35, 2/35…: en bodega se ve cuántas estibas llegaron de ese lote). La placa y el verificador se quedan para el siguiente producto del mismo vehículo y se borran solos 10 minutos después de usarlos (o con «OTRO VEHÍCULO»), con la fecha y la hora de impresión arriba a la derecha de la hoja y, debajo de la fecha grande, la placa, la hora de impresión y el código del verificador. Escribe la placa del vehículo y escoge el verificador. En la ventana de impresión no cambies las copias. Si un rótulo salió malo o borroso, usa «🔁 REIMPRIMIR»: sale igual y no registra otra entrada. En un equipo marcado como «Equipo T1» no aparece Rótulos bodega; Rótulos bodega se abre 8 minutos con el PIN de un rotador o un administrador.")
     : cab("RÓTULOS BODEGA", "Para imprimir o reimprimir rótulos (no registra entradas ni lleva nombre): escoge el producto, la fecha de vencimiento y las copias (obligatorio). Las cajas por estiba salen de la hoja Sku y se pueden cambiar ahí mismo; las fechas se calculan solas (envasado = vencimiento menos la vida útil, recibo = hoy); si quieres cambiar alguna, toca CAMBIAR DATOS AUTOMÁTICOS. IMPRIMIR saca este rótulo ya; GUARDAR lo deja en tu lista para generar al final un solo PDF con todos (hoja carta vertical).")) +
     `<div class="trj-wrap trj-v"><div class="card trj-form">
       <div class="trj-f trj-in">${campoAuto("rtPr", "NOMBRE O SKU", c0 ? `${c0.sku} · ${c0.prod}` : "")}</div>
@@ -5794,31 +5795,52 @@ VISTAS.auditoria = async (el, p, vigente) => {
   S.audPoll = setInterval(() => { if (!vigente()) return clearInterval(S.audPoll); if (abierta() && document.visibilityState === "visible") traer(); }, 12000);
   const ultTxt = () => a && a.editada_por ? `Última edición: <b>${h(a.editada_por)}</b>${a.editada_en ? ` · ${h(fechaCorta(a.editada_en))}` : ""}` : "";
   // ---- Pantalla de la auditoría
-  const lineaHtml = (l, cerr) => {
-    const e = audEstado(l), ed = !l.extra && l.sv !== l.sv0, otras = (l.fechas || []).filter(v => v !== l.sv);
-    return `<div class="aud-l aud-e-${e}" data-k="${l.k}">
-      <div class="aud-l-p"><b>${h(l.s)}</b> · ${h(trjMay(l.p || ""))}${l.est && l.est !== "DISPONIBLE" ? ` <span class="pill warn">${h(l.est)}</span>` : ""}<span class="aud-chip aud-c-${e}">${h(audChip(l))}</span></div>
-      <div class="aud-l-g">
-        <div class="aud-sis"><div class="aud-lab">ATRÁS · APLICATIVO${ed ? ` <span class="aud-ed">✎ corregido</span>` : ""}${!cerr && !l.extra ? ` <button type="button" class="aud-mini" data-a="ed">${l._ed ? "listo" : "✎"}</button>` : ""}</div>
-          ${l.extra ? `<div class="aud-v muted">No está en el aplicativo</div>` : l._ed && !cerr
-            ? `<label class="aud-f"><span>Vence</span><input type="date" data-f="sv" value="${h(l.sv || "")}"></label>${ed ? `<button type="button" class="aud-mini" data-a="orig">↺ como estaba</button>` : ""}`
-            : `<div class="aud-v"><b>${audDmy(l.sv)}</b> <span class="small muted">· ${fm(l.se)} est.</span>${otras.length ? `<div class="small muted">También en el aplicativo: ${otras.map(audDmy).join(", ")}</div>` : ""}</div>`}</div>
-        <div class="aud-fis"><div class="aud-lab">AL FRENTE · LO QUE VES</div>
-          ${cerr ? `<div class="aud-v"><b>${l.no ? "NO ESTÁ" : audDmy(l.fv)}</b></div>`
-            : l.no ? `<div class="aud-v"><b>NO ESTÁ</b> <button type="button" class="aud-mini" data-a="si">deshacer</button></div>`
-            : `<label class="aud-f"><span>Fecha al frente</span><input type="date" data-f="fv" value="${h(l.fv || "")}"></label>`}</div></div>
-      ${cerr ? (l.nota ? `<div class="aud-nota">📝 ${h(l.nota)}</div>` : "") : `<div class="aud-l-acc">${!l.extra && !l.no ? `<button type="button" class="btn sm aud-ig" data-a="igual">= Misma fecha (no está tapado)</button><button type="button" class="btn sm" data-a="no">✗ No está</button>` : ""}
-        ${l.extra ? `<button type="button" class="btn sm" data-a="quitar">🗑 Quitar</button>` : ""}<input type="text" class="aud-nt" data-f="nota" maxlength="120" placeholder="Nota (opcional)" value="${h(l.nota || "")}"></div>`}
-      ${l.por && e !== "pend" ? `<div class="aud-por">✓ ${h(l.por)}${l.en ? ` · ${h(fechaCorta(l.en))}` : ""}</div>` : ""}
+  // ---- Lista: una fila por producto. Izquierda: módulo, producto y fecha del aplicativo. Derecha: la fecha que tiene al frente.
+  const resTxt = l => { const e = audEstado(l); return e === "pend" ? "" : e === "tapa" ? `🔴 Tapado +${audDias(rotDias(l.sv, l.fv))}` : e === "ok" ? "🟢 Sin tapar" : e === "corta" ? `🟠 Al frente ${audDias(rotDias(l.fv, l.sv))} más corta` : e === "no" ? "⚪ No está" : "🟠 Otra referencia"; };
+  const lineaHtml = (l, cerr, primera) => {
+    const e = audEstado(l), ed = !l.extra && l.sv !== l.sv0, r = resTxt(l);
+    return `<div class="aud-r aud-e-${e}" data-k="${l.k}">
+      <div class="aud-r-izq">
+        <div class="aud-r-mod"><b>${h(l.m)}</b>${primera && !cerr ? `<button type="button" class="aud-r-add" data-add="${h(l.m)}" title="Otro producto al frente de ${h(l.m)}" aria-label="Agregar otro producto en ${h(l.m)}">＋</button>` : ""}</div>
+        <div class="aud-r-prod">${h(l.s)} · ${h(trjMay(l.p || ""))}</div>
+        <div class="aud-r-f">${l.extra ? `<span class="muted">No está en el aplicativo</span>` : `<b>${audDmy(l.sv)}</b>${ed ? ` <span class="aud-ed">✎</span>` : ""}`}</div>
+      </div>
+      <div class="aud-r-der">
+        ${cerr ? `<div class="aud-r-v">${l.no ? "NO ESTÁ" : audDmy(l.fv)}</div>`
+          : l.no ? `<div class="aud-r-v">NO ESTÁ</div>`
+          : `<input type="date" data-f="fv" value="${h(l.fv || "")}" aria-label="Fecha al frente de ${h(l.m)}">${l.extra ? "" : `<button type="button" class="aud-r-b" data-a="igual" title="Misma fecha del aplicativo">=</button>`}`}
+        ${cerr ? "" : `<button type="button" class="aud-r-b" data-a="mas" title="Más opciones" aria-label="Más opciones">⋯</button>`}
+        ${r ? `<div class="aud-r-res">${h(r)}</div>` : ""}
+      </div>
+      ${l.nota ? `<div class="aud-r-nota">📝 ${h(l.nota)}</div>` : ""}
     </div>`;
   };
   const modHtml = (m, cerr, an) => {
     const ls_ = a.lineas.filter(l => l.m === m), x = an.mods.find(y => y.m === m) || { cr: [], pend: 0 };
     if (soloPend && !x.pend && !cerr) return "";
-    return `<div class="card aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}" style="--mc:${audColor(m)}"><div class="aud-m-cab"><b class="aud-m-n">${h(m)}</b><span class="small muted">${ls_.length} ${ls_.length === 1 ? "producto" : "productos"}${x.pend ? ` · ${x.pend} sin revisar` : ""}</span>${x.pend ? "" : `<span class="aud-m-rev">✓ Revisado</span>`}</div>
-      ${x.cr.length ? `<div class="aud-m-cr">${x.cr.map(c => `<div class="aud-c-${c.t}">⚠️ ${h(c.txt)}</div>`).join("")}</div>` : ""}
-      ${ls_.map(l => lineaHtml(l, cerr)).join("")}
-      ${cerr ? "" : `<button type="button" class="aud-add" data-add="${h(m)}">＋ Al frente hay otra referencia en ${h(m)}</button>`}</div>`;
+    return `<div class="aud-m ${x.pend ? "" : "aud-m-ok"}" data-m="${h(m)}" style="--mc:${audColor(m)}">${ls_.map((l, i) => lineaHtml(l, cerr, i === 0)).join("")}</div>`;
+  };
+  // Más opciones de una fila: no está, corregir la fecha del aplicativo, nota, borrar lo anotado, quitar
+  const opciones = l => {
+    const c = abrirModal(`<h3>${h(l.m)} · ${h(l.s)} ${h(trjMay(l.p || ""))}</h3>
+      <div class="aud-op">
+        ${l.no ? `<button type="button" class="btn" data-o="si">↩ Sí está (deshacer «No está»)</button>` : l.extra ? "" : `<button type="button" class="btn" data-o="no">✗ No está en el módulo</button>`}
+        ${l.fv || l.no ? `<button type="button" class="btn" data-o="borrar">🧹 Borrar lo anotado</button>` : ""}
+        ${l.extra ? `<button type="button" class="btn aud-cancel" data-o="quitar">🗑 Quitar este producto</button>` : ""}
+      </div>
+      ${l.extra ? "" : `<label class="field"><span>Fecha del aplicativo (atrás) — corrígela si está mal</span><input type="date" id="aoSv" value="${h(l.sv || "")}"></label>${l.sv !== l.sv0 ? `<p class="small muted">Estaba ${audDmy(l.sv0)} en el aplicativo.</p>` : ""}`}
+      <label class="field"><span>Nota (opcional)</span><input type="text" id="aoN" maxlength="120" value="${h(l.nota || "")}"></label>
+      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="aoOk">Guardar</button></div>`);
+    const listo = () => { marcar(l); cerrarModal(true); refrescar(l.k); guardar(); };
+    $(".aud-op", c).onclick = async e => {
+      const b = e.target.closest("[data-o]"); if (!b) return;
+      const o = b.dataset.o;
+      if (o === "no") { l.no = true; l.fv = ""; return listo(); }
+      if (o === "si") { l.no = false; return listo(); }
+      if (o === "borrar") { l.no = false; l.fv = ""; return listo(); }
+      if (o === "quitar") { cerrarModal(true); if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que se agregó a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); sucio.delete(l.k); quitados.add(l.k); pintar(); return guardar(); }
+    };
+    $("#aoOk", c).onclick = () => { const sv = $("#aoSv", c); if (sv && sv.value) l.sv = sv.value; l.nota = $("#aoN", c).value.trim(); listo(); };
   };
   const pintar = () => {
     const cerr = !abierta(), an = audAnalizar(a), y = window.scrollY;
@@ -5827,9 +5849,10 @@ VISTAS.auditoria = async (el, p, vigente) => {
       <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
         <div class="aud-bar-t"><span><b>${an.rev}/${an.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos · <b>${an.tapa}</b> tapados · ${an.corta + an.no + an.extra} otras diferencias</span>
         <span class="small muted" id="audG">${cerr ? (a.cancelada ? `❌ Cancelada por ${h(a.cancelada_por || "")}` : `Cerrada por ${h(a.cerrada_por || "")}`) : h(estadoG)}</span></div>
-        ${cerr ? "" : `<div class="aud-equipo small">👥 Cualquiera puede ayudar: que abra <b>Auditoría bodega</b> en su Frecs y escoja esta. Lo de los demás aparece solo. <span id="audU">${ultTxt()}</span></div>`}
+        ${cerr ? "" : `<div class="aud-equipo small">👥 Otros pueden ayudar abriendo esta auditoría en su Frecs. <span id="audU">${ultTxt()}</span></div>`}
         <div class="aud-bar-b">${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>`}
           <button class="btn sm primary" id="audInf">📊 Ver informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Módulo que no aparece</button><button class="btn sm aud-cancel" id="audCan">🗑 Cancelar auditoría</button>`}</div></div>
+      <div class="aud-cols"><span>MÓDULO · PRODUCTO · FECHA (APLICATIVO)</span><span>FECHA AL FRENTE</span></div>
       <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Nada que mostrar.</div>`}</div>`;
     window.scrollTo(0, y);
   };
@@ -5848,9 +5871,9 @@ VISTAS.auditoria = async (el, p, vigente) => {
   };
   const linea = k => a.lineas.find(l => l.k === k);
   const sigFrente = k => setTimeout(() => {
-    const ls_ = $$(".aud-l", el), i = ls_.findIndex(x => x.dataset.k === k);
+    const ls_ = $$(".aud-r", el), i = ls_.findIndex(x => x.dataset.k === k);
     const sig = ls_.slice(i + 1).find(x => x.classList.contains("aud-e-pend"));
-    const t = sig && sig.querySelector(".aud-fis .fecha-txt"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
+    const t = sig && sig.querySelector(".fecha-txt"); if (t) { t.scrollIntoView({ block: "center", behavior: "smooth" }); t.focus({ preventScroll: true }); }
   }, 60);
   // Repinta un módulo (para no perder el foco ni el scroll); false si no estaba en pantalla
   const refMod = m => {
@@ -5858,12 +5881,12 @@ VISTAS.auditoria = async (el, p, vigente) => {
     if (!card || !card.isConnected) return false;
     // Si alguien está escribiendo en este módulo, se le devuelve el cursor (y lo que llevaba escrito) al mismo campo
     const act = document.activeElement, enCard = act && card.contains(act) && /INPUT|TEXTAREA/.test(act.tagName);
-    const foco = enCard ? { k: (act.closest("[data-k]") || {}).dataset ? act.closest("[data-k]").dataset.k : "", sel: act.dataset.f ? `[data-f="${act.dataset.f}"]` : act.classList.contains("fecha-txt") ? ".aud-fis .fecha-txt" : "", v: act.value, i: act.selectionStart } : null;
+    const foco = enCard ? { k: (act.closest("[data-k]") || {}).dataset ? act.closest("[data-k]").dataset.k : "", sel: act.dataset.f ? `[data-f="${act.dataset.f}"]` : act.classList.contains("fecha-txt") ? ".fecha-txt" : "", v: act.value, i: act.selectionStart } : null;
     try {
       const t = document.createElement("div"); t.innerHTML = modHtml(m, !abierta(), audAnalizar(a));
       const nuevo = t.firstElementChild; if (nuevo) card.replaceWith(nuevo); else card.remove();
       if (foco && foco.k && foco.sel && nuevo) {
-        const f = nuevo.querySelector(`.aud-l[data-k="${foco.k}"] ${foco.sel}`);
+        const f = nuevo.querySelector(`.aud-r[data-k="${foco.k}"] ${foco.sel}`);
         if (f) { if (f.value !== foco.v && foco.sel !== '[data-f="fv"]') f.value = foco.v; f.focus({ preventScroll: true }); try { f.setSelectionRange(foco.i, foco.i); } catch (e) {} }
       }
       return true;
@@ -5950,6 +5973,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const b = e.target.closest("[data-a]"); if (!b) return;
     const l = linea(b.closest("[data-k]").dataset.k); if (!l) return;
     const ac = b.dataset.a;
+    if (ac === "mas") return opciones(l);
     if (ac === "ed") { l._ed = !l._ed; return refrescar(l.k); }
     if (ac === "quitar") { if (!(await confirmar("¿Quitar este producto?", "Se quita la línea que se agregó a mano.", "Quitar", true))) return; a.lineas = a.lineas.filter(x => x !== l); sucio.delete(l.k); quitados.add(l.k); pintar(); return guardar(); }
     if (ac === "igual") { l.fv = l.sv; l.no = false; marcar(l); refrescar(l.k); guardar(); return sigFrente(l.k); }
@@ -5965,6 +5989,13 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const l = linea(e.target.closest("[data-k]").dataset.k); if (!l) return;
     l[f] = e.target.value; marcar(l);
     if (f === "nota") return guardar();
+    // Mientras se escribe la fecha (dd/mm/aa todavía puede seguir a dd/mm/aaaa) no se repinta ni se salta de fila:
+    // se espera a que estén los 8 dígitos o a que salga del campo
+    const tx = e.target.parentNode && e.target.parentNode.querySelector(".fecha-txt");
+    if (f === "fv" && tx && document.activeElement === tx && tx.value.replace(/\D/g, "").length < 8) {
+      if (!tx._esperando) { tx._esperando = true; tx.addEventListener("blur", () => { tx._esperando = false; refrescar(l.k); guardar(); }, { once: true }); }
+      return;
+    }
     // Al poner la fecha encontrada, si las estibas están vacías se asume lo del aplicativo
     refrescar(l.k); guardar();
     // Después de la fecha al frente, el cursor pasa a la siguiente línea sin revisar

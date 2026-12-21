@@ -2477,3 +2477,21 @@ html[data-tema="claro"] .aud-cancel { color: #c5221f !important; }
 #modalCard .aud-logo { color: #8a94a6; }
 .aud-tab-z { min-width: 600px; }
 @media (max-width: 560px) { #modalCard .aud-tab { font-size: 11.5px; min-width: 470px; } #modalCard .aud-tab td, #modalCard .aud-tab th { padding: 4px 5px; } }
+/* Auditoría como turno: crear, en curso y módulos (A, B, C…) desplegables uno debajo del otro */
+.aud-crear { width: 100%; min-height: 48px; font-size: 16px; font-weight: 800; }
+.aud-nueva p { margin: 8px 0 0; }
+.aud-curso { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 2px solid #f2b705 !important; }
+.aud-ay { margin: 4px 2px 8px; }
+.aud-zl { display: grid; gap: 8px; }
+.aud-zb { border-radius: 12px; border: 1px solid var(--line, #334); background: var(--card, #17223a); overflow: hidden; }
+.aud-zb.on { border-color: #4c7cf0; }
+.aud-zb.aud-zb-ok { border-color: #1aa260; }
+.aud-zh { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; background: transparent; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.aud-zh-l { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 10px; background: #e9edf3; color: #1f2430; font-size: 20px; font-weight: 900; }
+.aud-zb-ok .aud-zh-l { background: #dcf3e4; color: #0b4d2b; }
+.aud-zh-t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; } .aud-zh-t small { opacity: .8; }
+.aud-zh-e { font-size: 16px; } .aud-zh-f { font-size: 16px; opacity: .8; }
+.aud-zc { padding: 4px 8px 10px; border-top: 1px solid var(--line, #334); }
+.aud-zc .aud-cols { padding-top: 6px; }
+.aud-add-mod { width: 100%; margin-top: 8px; padding: 8px; border-radius: 10px; border: 1.5px dashed #4c7cf0; background: transparent; color: #8fb0ff; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+html[data-tema="claro"] .aud-add-mod { color: #1d3fcf; }

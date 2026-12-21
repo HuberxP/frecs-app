@@ -5563,6 +5563,10 @@ const AUD_DIAS_CRIT = 30;
 const audZona = m => { const x = /^([A-Z]+)(\d+)$/.exec(String(m || "").toUpperCase()); return x ? x[1] : ""; };
 const audNum = m => { const x = /(\d+)$/.exec(String(m || "")); return x ? +x[1] : 0; };
 const audKey = () => Math.random().toString(36).slice(2, 9);
+// Auditoría «como un turno»: zona GENERAL = la auditoría abarca los módulos (A, B, C…) que se vayan escogiendo
+const audZonas = a => [...new Set((a.lineas || []).map(l => audZona(l.m)).filter(Boolean))].sort(ordenMod);
+const audNombre = a => a.zona === "GENERAL" ? `Auditoría del ${fechaCorta(a.creada_en || audAhora())}` : `Zona ${a.zona}${a.rango ? ` (${a.rango})` : ""}`;
+const audPorZona = a => audZonas(a).map(z => Object.assign({}, a, { zona: z, rango: "", lineas: a.lineas.filter(l => audZona(l.m) === z) }));
 const audDmy = v => v ? rotDmy(v) : "—";
 const audAhora = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const audDias = n => `${n} ${Math.abs(n) === 1 ? "día" : "días"}`;
@@ -5586,7 +5590,8 @@ function audArmar(zona, desde, hasta) {
   (S.inv || []).filter(i => i.fis && i.v && audZona(i.m) === zona).forEach(i => {
     const n = audNum(i.m); if ((desde && n < desde) || (hasta && n > hasta)) return;
     const m = String(i.m).toUpperCase(), k = `${m}|${i.s}`;
-    const x = g.get(k) || { k: audKey(), m, s: i.s, p: i.p, sv: i.v, fechas: [], se: 0, est: "", fv: "", no: false, extra: false, nota: "" };
+    // Clave fija por módulo + SKU: si dos personas abren la misma zona a la vez no se duplica
+    const x = g.get(k) || { k: `${m}~${i.s}`.replace(/[^A-Z0-9~]/gi, ""), m, s: i.s, p: i.p, sv: i.v, fechas: [], se: 0, est: "", fv: "", no: false, extra: false, nota: "" };
     if (i.v < x.sv) x.sv = i.v;
     if (!x.fechas.includes(i.v)) x.fechas.push(i.v);
     x.se += Number(i.e) || 0; if (i.est && i.est !== "DISPONIBLE") x.est = i.est; g.set(k, x);
@@ -5688,31 +5693,31 @@ function audInformeHtml(a, img) {
     <h4>📊 Estadísticas</h4>${audStatsHtml(s)}</div>`;
 }
 // Informe completo: todas las zonas escogidas en una sola tabla (orden ascendente) con las estadísticas al final
-function audInformeGeneralHtml(auds) {
+function audInformeGeneralHtml(auds, titulo, sub) {
   const L = auds.flatMap(a => a.lineas || []), T = audStats(L), quien = [...new Set(auds.flatMap(audAuditores))];
   return `<div class="aud-inf">
-    <div class="aud-inf-cab"><div><b>🧾 Informe completo de auditoría bodega</b>
-      <div class="small">Zonas: <b>${h(auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", "))}</b> · Auditaron: <b>${h(quien.join(", "))}</b></div>
+    <div class="aud-inf-cab"><div><b>🧾 ${h(titulo || "Informe completo de auditoría bodega")}</b>${sub ? `<div class="small">${sub}</div>` : ""}
+      <div class="small">Módulos: <b>${h(auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ") || "—")}</b> · Auditaron: <b>${h(quien.join(", ") || "—")}</b></div>
       <div class="small aud-inf-ay">Atrás = fecha del aplicativo · Adelante = la que tiene el módulo al frente</div></div><span class="aud-logo">Frecs!</span></div>
     <div class="aud-tab-w"><table class="aud-tab"><thead><tr><th>Módulo</th><th>Producto</th><th>Atrás (aplicativo)</th><th>Adelante</th><th>Resultado</th></tr></thead><tbody>
       ${audOrden(L).map(l => { const x = audRes(l); return `<tr class="aud-t-${x.e}"><td><b>${h(l.m)}</b></td><td>${h(l.s)} · ${h(trjMay(l.p))}${l.nota ? `<div class="aud-nota">${h(l.nota)}</div>` : ""}</td><td><b>${l.extra ? "—" : audDmy(l.sv)}</b></td><td>${l.no ? "No está" : audDmy(l.fv)}</td><td><span class="aud-ic aud-ic-${x.cumple === true ? "si" : x.cumple === false ? "no" : "nd"}">${x.ic}</span> ${h(x.txt)}</td></tr>`; }).join("")}
     </tbody></table></div>
     <h4>📊 Estadísticas generales</h4>${audStatsHtml(T)}
-    ${auds.length > 1 ? `<h4>Por zona</h4><div class="aud-tab-w"><table class="aud-tab aud-tab-z"><thead><tr><th>Zona</th><th>Revisadas</th><th>✓ Cumplen</th><th>Corregir FEFO</th><th>Separar</th><th>No está</th><th>Sin revisar</th><th>Cumplimiento</th></tr></thead><tbody>
+    ${auds.length > 1 ? `<h4>Por módulo</h4><div class="aud-tab-w"><table class="aud-tab aud-tab-z"><thead><tr><th>Módulo</th><th>Revisadas</th><th>✓ Cumplen</th><th>Corregir FEFO</th><th>Separar</th><th>No está</th><th>Sin revisar</th><th>Cumplimiento</th></tr></thead><tbody>
       ${auds.map(a => { const z = audStats(a.lineas); return `<tr><td><b>${h(a.zona)}${a.rango ? ` (${h(a.rango)})` : ""}</b></td><td>${z.rev}/${z.tot}</td><td>${z.cumplen}</td><td>${z.fefo}</td><td>${z.separar}</td><td>${z.no}</td><td>${z.pend}</td><td><b>${z.pct}%</b></td></tr>`; }).join("")}
       <tr class="aud-tot"><td><b>TOTAL</b></td><td>${T.rev}/${T.tot}</td><td>${T.cumplen}</td><td>${T.fefo}</td><td>${T.separar}</td><td>${T.no}</td><td>${T.pend}</td><td><b>${T.pct}%</b></td></tr></tbody></table></div>` : ""}
   </div>`;
 }
-function audTextoGeneral(auds) {
+function audTextoGeneral(auds, titulo) {
   const L = auds.flatMap(a => a.lineas || []), T = audStats(L), f = [];
-  f.push("🧾 INFORME COMPLETO · AUDITORÍA BODEGA");
-  f.push(`Zonas: ${auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ")} · Auditaron: ${[...new Set(auds.flatMap(audAuditores))].join(", ")}`, "");
+  f.push(`🧾 ${(titulo || "Informe completo · auditoría bodega").toUpperCase()}`);
+  f.push(`Módulos: ${auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ")} · Auditaron: ${[...new Set(auds.flatMap(audAuditores))].join(", ")}`, "");
   audOrden(L).forEach(l => { const x = audRes(l); f.push(`${x.ic} ${l.m} · ${l.s} ${trjMay(l.p)} · atrás ${audDmy(l.sv)} · frente ${l.no ? "no está" : audDmy(l.fv)} · ${x.txt}`); });
   f.push("", `📊 Revisadas ${T.rev}/${T.tot} · ✓ Cumplen ${T.cumplen} · ✗ No cumplen ${T.noCumplen} (corregir FEFO ${T.fefo}, separar productos ${T.separar}) · No está ${T.no} · Sin revisar ${T.pend} · Cumplimiento ${T.pct}%`);
   return f.join("\n");
 }
 // PDF (una auditoría o el informe general de varias zonas): tabla por zona, estadísticas y quién auditó
-async function audPdf(auds, general) {
+async function audPdf(auds, general, titulo, nombreArch) {
   await trjCargarLibs();
   const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "letter", orientation: "portrait", compress: true });
   const W = 215.9, M = 10, H = 279.4, ancho = W - 2 * M, cols = [17, 72, 24, 22, 60.9], tit = ["Módulo", "Producto", "Atrás (aplic.)", "Adelante", "Resultado"];
@@ -5730,18 +5735,18 @@ async function audPdf(auds, general) {
   const statsLinea = s => `Revisadas ${s.rev}/${s.tot}  ·  Cumplen ${s.cumplen}  ·  No cumplen ${s.noCumplen} (corregir FEFO ${s.fefo}, separar productos ${s.separar})  ·  No está ${s.no}  ·  Sin revisar ${s.pend}  ·  Cumplimiento ${s.pct}%`;
   // Portada / encabezado
   pdf.setFont("helvetica", "bold"); pdf.setFontSize(15); pdf.setTextColor(20);
-  pdf.text(general ? "Informe general de auditoría bodega" : `Auditoría bodega · Zona ${auds[0].zona}${auds[0].rango ? ` (${auds[0].rango})` : ""}`, M, y + 5);
+  pdf.text(titulo ? titulo : general ? "Informe general de auditoría bodega" : `Auditoría bodega · Zona ${auds[0].zona}${auds[0].rango ? ` (${auds[0].rango})` : ""}`, M, y + 5);
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(9); pdf.setTextColor(90);
   pdf.text(`Generado el ${new Date().toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })} por ${S.usuario ? S.usuario.nombre : ""} · Frecs!`, M, y + 10);
   pdf.text("Atrás = fecha del aplicativo (parte trasera del módulo) · Adelante = la fecha que tiene el módulo al frente", M, y + 14);
   y += 19;
-  if (general) { pdf.setTextColor(20); pdf.text(`Zonas: ${auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ")}`, M, y); y += 6; }
+  if (general) { pdf.setTextColor(20); pdf.text(`Módulos: ${auds.map(a => a.zona + (a.rango ? ` (${a.rango})` : "")).join(", ")}`, M, y); y += 6; }
   auds.forEach(a => {
     const s = audStats(a.lineas);
     sitio(24);
     pdf.setFillColor(236, 239, 243); pdf.rect(M, y, ancho, 11, "F");
     pdf.setFont("helvetica", "bold"); pdf.setFontSize(11); pdf.setTextColor(20);
-    pdf.text(`Zona ${a.zona}${a.rango ? ` (${a.rango})` : ""}`, M + 2, y + 4.6);
+    pdf.text(`Módulo ${a.zona}${a.rango ? ` (${a.rango})` : ""}`, M + 2, y + 4.6);
     pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5); pdf.setTextColor(60);
     pdf.text(corta(`${fechaCorta(a.creada_en || "")} · Auditó: ${audAuditores(a).join(", ")} · ${a.estado === "ABIERTA" ? "abierta" : a.cancelada ? "cancelada" : "cerrada"}`, ancho - 4), M + 2, y + 9);
     y += 13; cabTabla();
@@ -5767,9 +5772,9 @@ async function audPdf(auds, general) {
   });
   // Resumen general por zona
   if (general && auds.length > 1) {
-    const T = audStats(auds.flatMap(a => a.lineas || [])), c2 = [30, 22, 22, 26, 26, 20, 24, 25.9], t2 = ["Zona", "Revisadas", "Cumplen", "Corregir FEFO", "Separar prod.", "No está", "Sin revisar", "Cumplimiento"];
+    const T = audStats(auds.flatMap(a => a.lineas || [])), c2 = [30, 22, 22, 26, 26, 20, 24, 25.9], t2 = ["Módulo", "Revisadas", "Cumplen", "Corregir FEFO", "Separar prod.", "No está", "Sin revisar", "Cumplimiento"];
     sitio(30 + auds.length * 6);
-    pdf.setFont("helvetica", "bold"); pdf.setFontSize(12); pdf.setTextColor(20); pdf.text("Resumen por zona", M, y + 4); y += 7;
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(12); pdf.setTextColor(20); pdf.text("Resumen por módulo", M, y + 4); y += 7;
     const fila = (v, neg, fondo) => { if (fondo) { pdf.setFillColor(...fondo); pdf.rect(M, y, ancho, 6, "F"); } pdf.setFont("helvetica", neg ? "bold" : "normal"); pdf.setFontSize(8.5); let x = M; v.forEach((t, i) => { pdf.text(String(t), x + 1.5, y + 4.2); x += c2[i]; }); y += 6; };
     pdf.setTextColor(255); fila(t2, true, [29, 63, 207]); pdf.setTextColor(20);
     auds.forEach((a, i) => { const s = audStats(a.lineas); fila([a.zona + (a.rango ? ` (${a.rango})` : ""), `${s.rev}/${s.tot}`, s.cumplen, s.fefo, s.separar, s.no, s.pend, `${s.pct}%`], false, i % 2 ? [247, 248, 250] : null); });
@@ -5780,7 +5785,7 @@ async function audPdf(auds, general) {
   }
   const n = pdf.getNumberOfPages();
   for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setFont("helvetica", "normal"); pdf.setFontSize(8); pdf.setTextColor(140); pdf.text(`Frecs! · Auditoría bodega · página ${i} de ${n}`, W - M, H - 6, { align: "right" }); }
-  const nombre = general ? `Auditoria_general_${trjHoy()}.pdf` : `Auditoria_${auds[0].zona}_${trjHoy()}.pdf`;
+  const nombre = nombreArch || (general ? `Auditoria_general_${trjHoy()}.pdf` : `Auditoria_${auds[0].zona}_${trjHoy()}.pdf`);
   return new File([pdf.output("blob")], nombre, { type: "application/pdf" });
 }
 VISTAS.auditoria = async (el, p, vigente) => {
@@ -5790,34 +5795,40 @@ VISTAS.auditoria = async (el, p, vigente) => {
   // Varias personas en la misma auditoría: se mandan solo las líneas cambiadas y cada 12 s se traen las de los demás
   const sucio = new Set(), quitados = new Set();
   const abierta = () => a && a.estado === "ABIERTA";
-  const marcar = l => { l.por = S.usuario.nombre; l.en = audAhora(); sucio.add(l.k); };
+  const marcar = l => { delete l._nuevo; l.por = S.usuario.nombre; l.en = audAhora(); sucio.add(l.k); };
   // Copia en el equipo con lo que falta por subir (por si se va el internet)
   const borrador = () => { if (a) ls.setJ("audBorrador", Object.assign({}, a, { _pend: [...sucio], _quit: [...quitados] })); };
   const bor = ls.getJ("audBorrador", null);
   const zonas = () => { const z = {}; (S.inv || []).filter(i => i.fis).forEach(i => { const k = audZona(i.m); if (k) (z[k] = z[k] || new Set()).add(String(i.m).toUpperCase()); }); return Object.keys(z).sort(ordenMod).map(k => ({ z: k, n: z[k].size })); };
-  // ---- Inicio: auditorías abiertas, historial y empezar una nueva
+  // ---- Inicio: auditoría en curso, crear una nueva (como iniciar turno) e historial
+  let zAb = new Set();
   const inicio = async () => {
     a = null;
     el.innerHTML = `<div class="sec-h"><h2>🧾 Auditoría bodega</h2></div>
-      <div class="card aud-nueva"><h3>Nueva auditoría</h3><p class="small muted">Escoge la zona. Frecs lista sus módulos en orden con la fecha del aplicativo (la de <b>atrás</b>, por donde se actualiza). Pasas por el <b>frente</b> y anotas la fecha que ves: si es más larga, la línea está tapando la fecha corta.</p>
-        <div class="aud-zs">${zonas().map(x => `<button type="button" class="aud-z" data-z="${h(x.z)}"><b>${h(x.z)}</b><small>${x.n} ${x.n === 1 ? "módulo" : "módulos"}</small></button>`).join("")}</div>
-        <div class="aud-rango small"><span>Solo un tramo (opcional): del</span><input type="number" id="audD" min="1" inputmode="numeric" placeholder="1"><span>al</span><input type="number" id="audH" min="1" inputmode="numeric" placeholder="último"></div></div>
-      ${bor && (!bor.id || (bor._pend || []).length) && bor.estado === "ABIERTA" ? `<div class="card aud-bor"><b>📝 Cambios sin subir (zona ${h(bor.zona)})</b><p class="small muted">Quedó guardada en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Seguirla</button></div>` : ""}
-      <div class="card"><div class="aud-lcab"><h3>Auditorías</h3><button class="btn sm primary" id="audGen">📊 Informe completo</button></div><div id="audL">${loader()}</div></div>`;
-    $("#audGen", el).onclick = () => informeGeneral();
+      <div id="audAb"></div>
+      <div class="card aud-nueva"><button type="button" class="btn primary aud-crear" id="audCrear">＋ Crear auditoría</button>
+        <p class="small muted">Como iniciar un turno: al crearla queda abierta y adentro escoges qué módulos auditar (A, B, C…). Frecs trae la fecha del aplicativo (la de <b>atrás</b>) y tú anotas la que tiene el módulo <b>adelante</b>. Otros pueden ayudar en la misma auditoría.</p></div>
+      ${bor && (!bor.id || (bor._pend || []).length) && bor.estado === "ABIERTA" ? `<div class="card aud-bor"><b>📝 Cambios sin subir</b><p class="small muted">Quedaron guardados en este equipo porque no había internet.</p><button class="btn primary sm" id="audBor">Subirlos y seguir</button></div>` : ""}
+      <div class="card"><h3>Historial</h3><div id="audL">${loader()}</div></div>`;
+    $("#audCrear", el).onclick = () => crear();
     $("#audBor", el) && ($("#audBor", el).onclick = async () => {
       if (bor.id) { try { return abrirAud(await api("webAuditoria", bor.id)); } catch (e) {} }
       abrirAud(bor); (bor._pend || []).forEach(k => sucio.add(k)); guardar(true);
     });
-    $$(".aud-z", el).forEach(b => b.onclick = () => nueva(b.dataset.z));
     try { lista = await api("webAuditorias"); } catch (e) { if (vigente() && $("#audL", el)) $("#audL", el).innerHTML = `<div class="small muted">${e.red ? "Sin conexión: no se pudo traer el historial." : h(e.message)}</div>`; return; }
     if (!vigente() || !$("#audL", el)) return;
     pintarLista();
   };
+  const enCurso = () => (lista || []).filter(x => x.estado === "ABIERTA" && !x.cancelada);
   const pintarLista = () => {
     if (!$("#audL", el)) return;
+    const ab = enCurso(), abEl = $("#audAb", el);
+    if (abEl) abEl.innerHTML = ab.map(x => { const rs = x.resumen || {};
+      return `<div class="card aud-curso"><div><b>🟡 Auditoría en curso</b><div class="small">${h(audNombre(x))} · creada por ${h(x.creada_por)}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas` : ""}${x.editada_por ? ` · última edición: ${h(x.editada_por)}` : ""}</div></div>
+        <button type="button" class="btn primary" data-id="${x.id}">Continuar</button></div>`; }).join("");
+    if (abEl) abEl.onclick = async e => { const b = e.target.closest("[data-id]"); if (!b) return; try { abrirAud(await api("webAuditoria", Number(b.dataset.id))); } catch (er) { toast(er.message, "bad", 5000); } };
     $("#audL", el).innerHTML = lista.length ? lista.map(x => { const rs = x.resumen || {};
-      return `<div class="aud-it"><button type="button" class="aud-it-ab" data-id="${x.id}"><span class="aud-it-z">${h(x.zona)}</span><span class="aud-it-t"><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""} · ${x.cancelada ? "❌ cancelada" : x.estado === "ABIERTA" ? "🟡 abierta · cualquiera puede ayudar" : "✅ cerrada"}</b>
+      return `<div class="aud-it"><button type="button" class="aud-it-ab" data-id="${x.id}"><span class="aud-it-z">${x.zona === "GENERAL" ? "🧾" : h(x.zona)}</span><span class="aud-it-t"><b>${h(audNombre(x))} · ${x.cancelada ? "❌ cancelada" : x.estado === "ABIERTA" ? "🟡 abierta" : "✅ cerrada"}</b>
         <small>${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)}${x.estado === "ABIERTA" && x.editada_por && x.editada_por !== x.creada_por ? ` · última edición: ${h(x.editada_por)}` : ""}${rs.tot ? ` · ${rs.rev}/${rs.tot} revisadas · ${rs.pct || 0}% cumplimiento · ${rs.tapa || 0} por corregir FEFO` : ""}</small></span></button>
         <button type="button" class="aud-it-del" data-del="${x.id}" title="Eliminar del historial" aria-label="Eliminar auditoría">🗑</button></div>`; }).join("")
       : `<div class="small muted">Todavía no hay auditorías.</div>`;
@@ -5825,7 +5836,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
       const d = e.target.closest("[data-del]");
       if (d) {
         const x = lista.find(y => String(y.id) === d.dataset.del); if (!x) return;
-        if (!(await confirmar("¿Eliminar esta auditoría?", `Zona ${x.zona} del ${fechaCorta(x.creada_en)} (${x.creada_por}). Sale del historial y de los informes.${x.estado === "ABIERTA" && !x.cancelada ? " Como está abierta, también queda cancelada para todos." : ""}`, "Eliminar", true))) return;
+        if (!(await confirmar("¿Eliminar esta auditoría?", `${audNombre(x)} (${x.creada_por}). Sale del historial y de los informes.${x.estado === "ABIERTA" && !x.cancelada ? " Como está abierta, también queda cancelada para todos." : ""}`, "Eliminar", true))) return;
         try { lista = await api("webAuditoriaEliminar", x.id); toast("Auditoría eliminada", "ok"); pintarLista(); }
         catch (er) { toast(er.red || er.tarde ? "Se necesita internet para eliminar." : er.message, "bad", 6000); }
         return;
@@ -5834,52 +5845,21 @@ VISTAS.auditoria = async (el, p, vigente) => {
       try { const x = await api("webAuditoria", Number(b.dataset.id)); abrirAud(x, x.estado !== "ABIERTA"); } catch (er) { toast(er.message, "bad", 5000); }
     };
   };
-  // Informe general: se escogen las auditorías (p. ej. zonas A, B, C, D) y sale un solo PDF con todas
-  const informeGeneral = () => {
-    const ls_ = (lista || []).filter(x => !x.cancelada);
-    if (!ls_.length) { toast("Todavía no hay auditorías para el informe.", "warn"); return; }
-    const visto = new Set(), pre = new Set();
-    ls_.forEach(x => { const k = x.zona + "|" + (x.rango || ""); if (!visto.has(k)) { visto.add(k); pre.add(x.id); } });
-    const c = abrirModal(`<h3>📊 Informe completo</h3><p class="small muted">Escoge las zonas (auditorías) que van en el informe. Ya quedó marcada la más reciente de cada zona.</p>
-      <div class="aud-gl">${ls_.map(x => `<label class="check aud-gi"><input type="checkbox" value="${x.id}" ${pre.has(x.id) ? "checked" : ""}><span><b>Zona ${h(x.zona)}${x.rango ? ` (${h(x.rango)})` : ""}</b> · ${h(fechaCorta(x.creada_en))} · ${h(x.creada_por)} · ${x.estado === "ABIERTA" ? "abierta" : "cerrada"}${x.resumen && x.resumen.tot ? ` · ${x.resumen.rev}/${x.resumen.tot}` : ""}</span></label>`).join("")}</div>
-      <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="agOk">Ver informe</button></div>`, { wide: true });
-    $("#agOk", c).onclick = async () => {
-      const ids = $$(".aud-gl input:checked", c).map(i => Number(i.value));
-      if (!ids.length) { toast("Escoge al menos una auditoría.", "warn"); return; }
-      const b = $("#agOk", c); ocupado(b, true);
-      try {
-        const auds = await Promise.all(ids.map(id => api("webAuditoria", id)));
-        auds.sort((x, y) => ordenMod(x.zona, y.zona) || String(x.rango || "").localeCompare(String(y.rango || "")));
-        ocupado(b, false); cerrarModal(true); setTimeout(() => verGeneral(auds), 150);
-      } catch (e) { ocupado(b, false); toast(e.red || e.tarde ? "Se necesita internet para traer las auditorías." : (e.message || "No se pudo traer las auditorías."), "bad", 6000); }
-    };
-  };
-  const verGeneral = auds => {
-    const c = abrirModal(`${audInformeGeneralHtml(auds)}
-      <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="igCop">📋 Texto</button><button class="btn primary" id="igPdf">📄 PDF</button></div>`, { wide: true });
-    $("#igCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTextoGeneral(auds)); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
-    $("#igPdf", c).onclick = async () => {
-      const b = $("#igPdf", c); ocupado(b, true);
-      try { const f = await audPdf(auds, true); ocupado(b, false); const r = await rotCompartir([f], "Informe completo de auditoría bodega"); if (r === "descargado") toast("PDF descargado", "ok"); }
-      catch (e) { ocupado(b, false); toast(e.message || "No se pudo crear el PDF.", "bad"); }
-    };
-  };
-  const nueva = z => {
-    const d = trjEnt($("#audD", el).value), hh = trjEnt($("#audH", el).value);
-    const ab = (lista || []).find(x => x.zona === z && x.estado === "ABIERTA" && !x.cancelada && (x.rango || "") === (d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : ""));
+  // Crear auditoría (como iniciar turno). Si ya hay una abierta, se ofrece seguir esa.
+  const crear = async () => {
+    const ab = enCurso()[0];
     if (ab) {
-      const c = abrirModal(`<h3>Ya hay una auditoría abierta de la zona ${h(z)}</h3><p class="muted">La empezó ${h(ab.creada_por)} el ${h(fechaCorta(ab.creada_en))}${ab.resumen && ab.resumen.tot ? ` · lleva ${ab.resumen.rev}/${ab.resumen.tot} revisadas` : ""}.</p>
-        <div class="modal-actions"><button class="btn" id="anNueva">Empezar otra nueva</button><button class="btn primary" id="anSeguir">Seguir la abierta</button></div>`);
+      const c = abrirModal(`<h3>Ya hay una auditoría abierta</h3><p class="muted">${h(audNombre(ab))}, creada por ${h(ab.creada_por)}${ab.resumen && ab.resumen.tot ? ` · lleva ${ab.resumen.rev}/${ab.resumen.tot} revisadas` : ""}. Lo normal es seguir esa (pueden trabajar varios a la vez).</p>
+        <div class="modal-actions"><button class="btn" id="anNueva">Crear otra</button><button class="btn primary" id="anSeguir">Seguir la abierta</button></div>`);
       $("#anSeguir", c).onclick = () => { cerrarModal(true); api("webAuditoria", ab.id).then(x => abrirAud(x)).catch(er => toast(er.message, "bad")); };
-      $("#anNueva", c).onclick = () => { cerrarModal(true); empezar(z, d, hh); };
+      $("#anNueva", c).onclick = () => { cerrarModal(true); empezar(); };
       return;
     }
-    empezar(z, d, hh);
+    if (!(await confirmar("¿Crear una auditoría?", "Queda abierta para ti y para quien quiera ayudar. Adentro escoges qué módulos auditar.", "Crear auditoría"))) return;
+    empezar();
   };
-  const empezar = (z, d, hh) => {
-    const lineas = audArmar(z, d, hh);
-    if (!lineas.length) { toast(`La zona ${z} no tiene producto en el aplicativo${d || hh ? " en ese tramo" : ""}.`, "warn", 4000); return; }
-    abrirAud({ id: null, zona: z, rango: d || hh ? `${z}${d || 1}–${z}${hh || "fin"}` : "", estado: "ABIERTA", lineas, creada_por: S.usuario.nombre, creada_en: audAhora() });
+  const empezar = () => {
+    abrirAud({ id: null, zona: "GENERAL", rango: "", estado: "ABIERTA", lineas: [], creada_por: S.usuario.nombre, creada_en: audAhora() });
     guardar(true);
   };
   // ---- Guardar (solo, unos segundos después de cada cambio)
@@ -5895,7 +5875,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
     const env = [...sucio], qu = [...quitados];
     try {
       if (!a.id) {
-        const x = await api("webAuditoriaGuardar", 0, a.zona, a.rango || "", a.lineas, resumen, false);
+        const x = await api("webAuditoriaGuardar", 0, a.zona, a.rango || "", a.lineas.map(l => { const y = Object.assign({}, l); delete y._nuevo; return y; }), resumen, false);
         a.id = x.id; a.creada_en = x.creada_en || a.creada_en; a.ver = x.ver; sucio.clear(); quitados.clear();
       } else if (env.length || qu.length) {
         env.forEach(k => sucio.delete(k)); qu.forEach(k => quitados.delete(k));
@@ -5987,25 +5967,63 @@ VISTAS.auditoria = async (el, p, vigente) => {
     };
     $("#aoOk", c).onclick = () => { const sv = $("#aoSv", c); if (sv && sv.value) l.sv = sv.value; l.nota = $("#aoN", c).value.trim(); listo(); };
   };
+  const zonasTodas = () => [...new Set([...(zonas().map(x => x.z)), ...audZonas(a)])].sort(ordenMod);
+  const zonaInfo = z => {
+    const L = a.lineas.filter(l => audZona(l.m) === z), st = audStats(L), inv = (zonas().find(x => x.z === z) || {}).n || 0;
+    return { L, st, n: L.length ? new Set(L.map(l => l.m)).size : inv, empezada: L.length > 0, completa: L.length > 0 && !st.pend };
+  };
+  const zonaCab = (z, cerr) => {
+    const x = zonaInfo(z), ab = zAb.has(z);
+    return `<button type="button" class="aud-zh" data-zt="${h(z)}" aria-expanded="${ab}"><b class="aud-zh-l">${h(z)}</b>
+      <span class="aud-zh-t"><b>Módulo ${h(z)}</b><small>${x.n} ${x.n === 1 ? "posición" : "posiciones"}${x.empezada ? ` · ${x.st.rev} de ${x.st.tot} productos revisados${x.st.noCumplen ? ` · <span class="aud-mal">${x.st.noCumplen} por corregir</span>` : ""}` : cerr ? " · no se auditó" : " · sin empezar"}</small></span>
+      <span class="aud-zh-e">${x.completa ? "✅" : x.empezada ? "🟡" : ""}</span><span class="aud-zh-f">${ab ? "▴" : "▾"}</span></button>`;
+  };
+  const zonaHtml = (z, cerr, an) => {
+    const x = zonaInfo(z), ab = zAb.has(z);
+    if (cerr && !x.empezada) return "";
+    const mods = [...new Set(x.L.map(l => l.m))].sort(ordenMod);
+    return `<div class="aud-zb ${x.completa ? "aud-zb-ok" : ""} ${ab ? "on" : ""}" data-zb="${h(z)}">${zonaCab(z, cerr)}
+      ${ab ? `<div class="aud-zc"><div class="aud-cols"><span>MÓDULO · PRODUCTO · FECHA (APLICATIVO)</span><span>FECHA ADELANTE</span></div>
+        <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Sin producto en el aplicativo.</div>`}</div>
+        ${cerr ? "" : `<button type="button" class="aud-add-mod" data-addmod="${h(z)}">＋ Posición que no aparece en ${h(z)}</button>`}</div>` : ""}</div>`;
+  };
   const pintar = () => {
     const cerr = !abierta(), an = audAnalizar(a), y = window.scrollY;
-    const mods = [...new Set(a.lineas.map(l => l.m))].sort(ordenMod);
-    el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 Zona ${h(a.zona)}${a.rango ? ` <small>(${h(a.rango)})</small>` : ""}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
+    el.innerHTML = `<div class="sec-h aud-cab"><h2>🧾 ${h(audNombre(a))}</h2><button class="btn sm" id="audVolver">← Auditorías</button></div>
       <div class="aud-bar"><div class="aud-prog"><i style="width:${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%"></i></div>
         <div class="aud-bar-t"><span>${barTxt(an)}</span><button type="button" class="aud-bar-tog" id="audTog" aria-expanded="${barAb}" title="${barAb ? "Menos" : "Más"}">${barAb ? "▴" : "▾"}</button></div>
         <div class="aud-bar-b"><button class="btn sm primary" id="audInf">📊 Informe</button>${cerr ? "" : `<button class="btn sm" id="audMod">＋ Añadir</button><button class="btn sm aud-cancel" id="audCan">🗑 Cancelar</button>`}</div>
         <div class="aud-bar-mas ${barAb ? "" : "hidden"}">
           <div class="small muted" id="audG">${cerr ? (a.cancelada ? `❌ Cancelada por ${h(a.cancelada_por || "")}` : `Cerrada por ${h(a.cerrada_por || "")}`) : h(estadoG)}</div>
-          ${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo módulos sin revisar</label>
-          <div class="aud-equipo small">👥 Otros pueden ayudar abriendo esta auditoría en su Frecs. <span id="audU">${ultTxt()}</span></div>`}
+          ${cerr ? "" : `<label class="check small"><input type="checkbox" id="audSP" ${soloPend ? "checked" : ""}> Solo posiciones sin revisar</label>
+          <div class="aud-equipo small">👥 Otros pueden ayudar: que abran Auditoría bodega y toquen «Continuar». <span id="audU">${ultTxt()}</span></div>`}
         </div></div>
-      <div class="aud-cols"><span>MÓDULO · PRODUCTO · FECHA (APLICATIVO)</span><span>FECHA AL FRENTE</span></div>
-      <div class="aud-ms">${mods.map(m => modHtml(m, cerr, an)).join("") || `<div class="small muted">Nada que mostrar.</div>`}</div>`;
+      ${cerr ? "" : `<p class="small muted aud-ay">Toca un módulo para abrirlo y auditar sus posiciones. Puedes hacer uno, varios o todos.</p>`}
+      <div class="aud-zl">${zonasTodas().map(z => zonaHtml(z, cerr, an)).join("") || `<div class="small muted">No hay módulos.</div>`}</div>`;
     window.scrollTo(0, y);
+  };
+  // Abrir o cerrar un módulo (A, B…). La primera vez trae sus posiciones del aplicativo.
+  const togZona = z => {
+    if (zAb.has(z)) zAb.delete(z);
+    else {
+      zAb.add(z);
+      if (abierta() && !a.lineas.some(l => audZona(l.m) === z)) {
+        const nuevas = audArmar(z).filter(l => !a.lineas.some(x => x.k === l.k));
+        if (!nuevas.length) toast(`El módulo ${z} no tiene producto en el aplicativo.`, "warn", 3500);
+        nuevas.forEach(l => { l._nuevo = true; a.lineas.push(l); sucio.add(l.k); });
+        if (nuevas.length) guardar();
+      }
+    }
+    if (a.id) ls.setJ("audZAb_" + a.id, [...zAb]);
+    const bloque = el.querySelector(`.aud-zb[data-zb="${CSS.escape(z)}"]`);
+    if (bloque) { const t = document.createElement("div"); t.innerHTML = zonaHtml(z, !abierta(), audAnalizar(a)); const n = t.firstElementChild; if (n) { bloque.replaceWith(n); mejorarFechas(n); if (zAb.has(z)) n.scrollIntoView({ block: "start", behavior: "smooth" }); } } else pintar();
+    barra();
   };
   const abrirAud = (x, verInf) => {
     a = x; a.lineas = (a.lineas || []).map(l => Object.assign({ k: audKey() }, l));
     sucio.clear(); quitados.clear();
+    zAb = new Set(a.id ? ls.getJ("audZAb_" + a.id, []) : []);
+    if (a.zona !== "GENERAL" && !zAb.size) audZonas(a).forEach(z => zAb.add(z));
     // Cambios de este equipo que no se alcanzaron a subir (sin internet): se recuperan y se suben
     const b = ls.getJ("audBorrador", null);
     if (b && a.id && b.id === a.id && a.estado === "ABIERTA" && ((b._pend || []).length || (b._quit || []).length)) {
@@ -6027,7 +6045,7 @@ VISTAS.auditoria = async (el, p, vigente) => {
   const refMod = m => {
     if (repintando) return true;
     const card = el.querySelector(`.aud-m[data-m="${CSS.escape(m)}"]`);
-    if (!card || !card.isConnected) return false;
+    if (!card || !card.isConnected) return !zAb.has(audZona(m)) && zonasTodas().includes(audZona(m));
     // Si alguien está escribiendo en este módulo, se le devuelve el cursor (y lo que llevaba escrito) al mismo campo
     const act = document.activeElement, enCard = act && card.contains(act) && /INPUT|TEXTAREA/.test(act.tagName);
     const foco = enCard ? { k: (act.closest("[data-k]") || {}).dataset ? act.closest("[data-k]").dataset.k : "", sel: act.dataset.f ? `[data-f="${act.dataset.f}"]` : act.classList.contains("fecha-txt") ? ".fecha-txt" : "", v: act.value, i: act.selectionStart } : null;
@@ -6050,11 +6068,12 @@ VISTAS.auditoria = async (el, p, vigente) => {
     barra();
   };
   let barAb = !!ls.getJ("audBarAb", false);
-  const barTxt = an => { const st = audStats(a.lineas); return `<b>${st.rev}/${st.tot}</b> revisadas · <b>${an.modsRev}/${an.mods.length}</b> módulos${st.noCumplen ? ` · <b class="aud-mal">${st.noCumplen}</b> por corregir` : ""}`; };
+  const barTxt = an => { const st = audStats(a.lineas), zs = audZonas(a); return zs.length ? `Módulos ${zs.join(", ")} · <b>${st.rev}/${st.tot}</b> productos revisados${st.noCumplen ? ` · <b class="aud-mal">${st.noCumplen}</b> por corregir` : ""}` : "Escoge un módulo para empezar"; };
   const barra = () => {
     const an = audAnalizar(a);
     const bt = $(".aud-bar-t span", el), pr = $(".aud-prog i", el);
     if (bt) bt.innerHTML = barTxt(an);
+    $$(".aud-zh", el).forEach(b => { const z = b.dataset.zt, x = zonaInfo(z), t = document.createElement("div"); t.innerHTML = zonaCab(z, !abierta()); const n = t.firstElementChild; b.replaceWith(n); const blq = n.closest(".aud-zb"); if (blq) blq.classList.toggle("aud-zb-ok", x.completa); });
     if (pr) pr.style.width = `${an.tot ? Math.round(an.rev / an.tot * 100) : 0}%`;
   };
   const agregar = m => {
@@ -6074,29 +6093,30 @@ VISTAS.auditoria = async (el, p, vigente) => {
       cerrarModal(true); pintar(); guardar();
     };
   };
-  const agregarModulo = () => {
-    const c = abrirModal(`<h3>＋ Módulo que no aparece</h3><p class="small muted">Módulos que en el aplicativo están vacíos pero tienen producto.</p>
-      <label class="field"><span>Módulo</span><input type="text" id="amM" maxlength="8" autocapitalize="characters" placeholder="${h(a.zona)}15"></label>
+  const agregarModulo = zona => {
+    const c = abrirModal(`<h3>＋ Posición que no aparece</h3><p class="small muted">Posiciones que en el aplicativo están vacías pero tienen producto.</p>
+      <label class="field"><span>Posición</span><input type="text" id="amM" maxlength="8" autocapitalize="characters" placeholder="${h(zona || audZonas(a)[0] || "B")}15" value="${h(zona || "")}"></label>
       <div class="modal-actions"><button class="btn" data-x>Cancelar</button><button class="btn primary" id="amOk">Seguir</button></div>`);
     setTimeout(() => $("#amM", c).focus(), 60);
     $("#amOk", c).onclick = () => {
       const m = $("#amM", c).value.toUpperCase().replace(/\s+/g, "");
-      if (!/^[A-Z]+\d+$/.test(m)) { toast("Escribe el módulo, por ejemplo " + a.zona + "15.", "warn"); return; }
+      if (!/^[A-Z]+\d+$/.test(m)) { toast("Escribe la posición, por ejemplo B15.", "warn"); return; }
+      zAb.add(audZona(m)); if (a.id) ls.setJ("audZAb_" + a.id, [...zAb]);
       cerrarModal(true); setTimeout(() => agregar(m), 120);
     };
   };
   const informe = () => {
-    const c = abrirModal(`${audInformeHtml(a)}
+    const c = abrirModal(`${audInformeGeneralHtml(audPorZona(a), audNombre(a), `${a.estado === "ABIERTA" ? "Abierta" : a.cancelada ? "Cancelada" : "Cerrada"} · creada por ${h(a.creada_por || "")}`)}
       <div class="modal-actions"><button class="btn" data-x>Cerrar</button><button class="btn" id="aiCop">📋 Copiar texto</button><button class="btn" id="aiImg">📤 Imagen</button><button class="btn" id="aiPdf">📄 PDF</button>${abierta() ? `<button class="btn primary" id="aiFin">✅ Cerrar auditoría</button>` : ""}</div>`, { wide: true });
-    $("#aiCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTexto(a)); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
+    $("#aiCop", c).onclick = async () => { try { await navigator.clipboard.writeText(audTextoGeneral(audPorZona(a), audNombre(a))); toast("Informe copiado: pégalo en WhatsApp", "ok", 2500); } catch (e) { toast("No se pudo copiar.", "bad"); } };
     $("#aiImg", c).onclick = async () => {
       const b = $("#aiImg", c); ocupado(b, true);
-      try { const f = await rotImagenes([audInformeHtml(a, true)], [`Auditoria_${a.zona}_${trjHoy()}.png`]); ocupado(b, false); const r = await rotCompartir(f, `Auditoría bodega · zona ${a.zona}`); if (r === "descargado") toast("Imagen descargada", "ok"); }
+      try { const f = await rotImagenes([audInformeGeneralHtml(audPorZona(a), audNombre(a)).replace('class="aud-inf"', 'class="rtc-hoja aud-inf"')], [`Auditoria_${trjHoy()}.png`]); ocupado(b, false); const r = await rotCompartir(f, `Auditoría bodega`); if (r === "descargado") toast("Imagen descargada", "ok"); }
       catch (e) { ocupado(b, false); toast(e.message || "No se pudo crear la imagen.", "bad"); }
     };
     $("#aiPdf", c).onclick = async () => {
       const b = $("#aiPdf", c); ocupado(b, true);
-      try { const f = await audPdf([a], false); ocupado(b, false); const r = await rotCompartir([f], `Auditoría bodega · zona ${a.zona}`); if (r === "descargado") toast("PDF descargado", "ok"); }
+      try { const f = await audPdf(audPorZona(a), true, `Informe de auditoría bodega · ${audNombre(a)}`, `Auditoria_${trjHoy()}.pdf`); ocupado(b, false); const r = await rotCompartir([f], `Auditoría bodega`); if (r === "descargado") toast("PDF descargado", "ok"); }
       catch (e) { ocupado(b, false); toast(e.message || "No se pudo crear el PDF.", "bad"); }
     };
     const fin = $("#aiFin", c);
@@ -6125,6 +6145,8 @@ VISTAS.auditoria = async (el, p, vigente) => {
       return;
     }
     if (e.target.id === "audMod") return agregarModulo();
+    const zt = e.target.closest("[data-zt]"); if (zt) return togZona(zt.dataset.zt);
+    const am = e.target.closest("[data-addmod]"); if (am) return agregarModulo(am.dataset.addmod);
     if (e.target.id === "audCan") {
       if (!(await confirmar("¿Cancelar esta auditoría?", "Deja de estar abierta para todos y queda en el historial como cancelada. No se puede deshacer.", "Cancelar auditoría", true))) return;
       if (!a.id) { ls.del("audBorrador"); toast("Auditoría cancelada", "ok"); return inicio(); }

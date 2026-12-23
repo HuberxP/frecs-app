@@ -4501,7 +4501,7 @@ function trjAlCambiarTamano(vista, fn) {
 const TRJ_COLS = [11.44, 19.66, 18.55, 25.44, 18.33, 11.44, 11.44, 31.55, 14.89, 14.55, 19.55, 11.44, 11.44, 30.89];
 const TRJ_TIPOS = {
   TRANSPORTE: { b: "P. TRANSPORTE", titulo: "PRUEBA DE TRANSPORTE", altoT: 265.5, uni: false, lab: 40, centro: false, bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)" },
-  CUARENTENA: { b: "CUARENTENA", titulo: "INSPECCION / CUARENTENA / PRUEBA", altoT: 265.5, uni: false, lab: 40, centro: true, bloqueo: "IGUAL A LA FECHA DE ENVASADO" },
+  CUARENTENA: { b: "CUARENTENA", titulo: "CUARENTENA", altoT: 265.5, uni: false, lab: 40, centro: true, bloqueo: "IGUAL A LA FECHA DE ENVASADO" },
   CALIDAD: { b: "CALIDAD", titulo: "PNC CALIDAD", altoT: 145.5, uni: true, lab: 36, centro: false, lote: "a. CODIGO DE LOTE (completo, legible)", desc: "b. SKU + DESCRIPCION DEL PRODUCTO", bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)" },
   FRESCURA: { b: "FRESCURA", titulo: "PNC FRESCURA", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" },
   // Sixpacks sueltos que el cliente quiere en bandeja: se mandan al CRM para volverlos a armar. Mismos datos que PNC frescura.

@@ -2495,3 +2495,8 @@ html[data-tema="claro"] .aud-cancel { color: #c5221f !important; }
 .aud-zc .aud-cols { padding-top: 6px; }
 .aud-add-mod { width: 100%; margin-top: 8px; padding: 8px; border-radius: 10px; border: 1.5px dashed #4c7cf0; background: transparent; color: #8fb0ff; font-weight: 700; font-size: 12.5px; cursor: pointer; }
 html[data-tema="claro"] .aud-add-mod { color: #1d3fcf; }
+/* Tarjeta con marco negro grueso (destrucción) y fechas en tres casillas */
+.trj-c.f3 { padding: 0; align-items: stretch; }
+.trj-f3 { display: grid; grid-template-columns: 1fr 1fr 1.35fr; width: 100%; }
+.trj-f3 > span { display: flex; align-items: center; justify-content: center; border-left: .5mm solid #000; }
+.trj-f3 > span:first-child { border-left: 0; }

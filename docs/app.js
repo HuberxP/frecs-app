@@ -4509,7 +4509,8 @@ const TRJ_TIPOS = {
   // Baja / destrucción: el formato trae sus propias letras (a = el título) y el vencimiento va al final
   DESTRUCCION: { b: "DESTRUCCIÓN", titulo: "a. BAJA / DESTRUCCION", altoT: 145.5, uni: true, lab: 36, centro: false, bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)",
     lote: "b. CODIGO DE LOTE (completo, legible)", desc: "c. SKU + DESCRIPCION DEL PRODUCTO", sol: "d. SOLICITANTE BLOQUEO (Nombre completo)",
-    fenv: "e.1 FECHA ENVASADO (ddmmaaaa)", fbloq: "e.2 FECHA BLOQUEO (ddmmaaaa)", fven: "f. CADUCIDAD/VENCIMIENTO/CONS.PREFERENTE", venFinal: true }
+    fenv: "e.1 FECHA ENVASADO (ddmmaaaa)", fbloq: "e.2 FECHA BLOQUEO (ddmmaaaa)", fven: "f. CADUCIDAD/VENCIMIENTO/CONS.PREFERENTE", venFinal: true,
+    borde: 7, fechas3: true, cant: ["#PALLETS", "# CAJAS", "# UNIDADES"] }
 };
 function trjEstado() {
   // Por defecto PNC Calidad y por estiba
@@ -4557,20 +4558,25 @@ const trjDatos = (t, a) => ({ tipo: t.tipo, lote: trjMay(t.lote), desc: a.c ? tr
 function trjHtml(d) {
   const T = TRJ_TIPOS[d.tipo], tq = d.tipo === "CUARENTENA" || d.tipo === "TRANSPORTE", P = TRJ_PAG.H;
   const filas = [67.5, 92.85, T.altoT, 80.1, 80.1, 80.1, 80.1, 80.1, 80.1, 80.1, 80.1, 46.5];
-  const tot = filas.reduce((x, y) => x + y, 0), k = (P.h - 0.5) / tot;   // mm por punto
+  // borde: marco negro grueso (mm) como el formato impreso de la tarjeta de destrucción
+  const B = T.borde || 0, tot = filas.reduce((x, y) => x + y, 0), k = (P.h - (B ? 2 * B : 0.5)) / tot;   // mm por punto
   const mm = pt => (pt * k).toFixed(2) + "mm";
   const celda = (col, txt, pt, cls) => `<div class="trj-c ${cls || ""}" style="grid-column:${col};font-size:${mm(pt)}"><span class="fit">${txt}</span></div>`;
   const lb = (col, txt, pt) => celda(col, h(txt), pt || T.lab, "lb" + (T.centro ? " ce" : ""));
   const vl = (col, txt, pt) => celda(col, h(txt || ""), pt || 55, "vl");
   const fila = (l, v) => lb("1 / 9", l) + vl("9 / 15", v);
-  return `<div class="trj" data-w="${P.w}" data-h="${P.h}" style="width:${P.w}mm;height:${P.h}mm;grid-template-columns:${TRJ_COLS.map(w => w + "fr").join(" ")};grid-template-rows:${filas.map(mm).join(" ")}">
+  // Fecha en tres casillas (día | mes | año), como en el formato impreso
+  const f3 = iso => { const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return `<div class="trj-c vl f3" style="grid-column:9 / 15;font-size:${mm(55)}"><div class="trj-f3"><span>${x ? +x[3] : ""}</span><span>${x ? +x[2] : ""}</span><span>${x ? x[1] : ""}</span></div></div>`; };
+  const fecha = (l, iso) => T.fechas3 ? lb("1 / 9", l) + f3(iso) : fila(l, trjDmy(iso));
+  return `<div class="trj${B ? " trj-marco" : ""}" data-w="${P.w}" data-h="${P.h}" style="width:${P.w}mm;height:${P.h}mm;${B ? `border:${B}mm solid #111;` : ""}grid-template-columns:${TRJ_COLS.map(w => w + "fr").join(" ")};grid-template-rows:${filas.map(mm).join(" ")}">
     <div class="trj-c trj-cab" style="grid-column:1 / 15;font-size:${mm(26)}"><span>MA-APP4-VPOQ-A5-101-TAG ID / v1.2 / 2021 05 16</span><img src="vendor/tarjeta-logo.png" alt=""></div>
     ${celda("1 / 15", "PRODUCTO BLOQUEADO", 100, "tt ce")}${celda("1 / 15", h(T.titulo), 100, "tt ce")}
     ${fila(T.lote || "a. CODIGO DE LOTE", d.lote)}${fila(T.desc || "b. DESCRIPCION DEL PRODUCTO", d.desc)}${fila(T.sol || "c. SOLICITANTE BLOQUEO", d.sol)}
-    ${fila(T.fenv || "d. FECHA ENVASADO (ddmmaaaa)", trjDmy(d.env))}${fila(T.fbloq || "e. FECHA BLOQUEO (ddmmaaaa)", trjDmy(d.bloq))}${T.venFinal ? "" : fila(T.fven || "f. FECHA VENCIMIENTO (ddmmaaaa)", trjDmy(d.vence))}
-    ${tq ? lb("1 / 5", "#TOTAL PALLETS", 36) + vl("5 / 9", trjN(d.pallets), 72) + lb("9 / 12", "#TOTAL CAJAS", 28) + vl("12 / 15", trjN(d.cajas), 72)
+    ${fecha(T.fenv || "d. FECHA ENVASADO (ddmmaaaa)", d.env)}${fecha(T.fbloq || "e. FECHA BLOQUEO (ddmmaaaa)", d.bloq)}${T.venFinal ? "" : fecha(T.fven || "f. FECHA VENCIMIENTO (ddmmaaaa)", d.vence)}
+    ${T.cant ? lb("1 / 3", T.cant[0], 30) + vl("3 / 5", trjN(d.pallets), 72) + lb("5 / 7", T.cant[1], 30) + vl("7 / 9", trjN(d.cajas), 72) + lb("9 / 12", T.cant[2], 30) + vl("12 / 15", trjN(d.uni), 72)
+      : tq ? lb("1 / 5", "#TOTAL PALLETS", 36) + vl("5 / 9", trjN(d.pallets), 72) + lb("9 / 12", "#TOTAL CAJAS", 28) + vl("12 / 15", trjN(d.cajas), 72)
       : lb("1 / 4", "#TOTAL PALLETS", 28) + vl("4 / 5", trjN(d.pallets), 48) + lb("5 / 8", "# TOTAL CAJAS", 28) + vl("8 / 9", trjN(d.cajas), 48) + lb("9 / 12", "# TOTAL UNIDADES", 28) + vl("12 / 15", trjN(d.uni), 72)}
-    ${lb("1 / 9", "CODIGO PRODUCTO (WMS/SAP)", 36) + vl("9 / 15", d.sku, 72)}${T.venFinal ? fila(T.fven, trjDmy(d.vence)) : ""}
+    ${lb("1 / 9", "CODIGO PRODUCTO (WMS/SAP)", 36) + vl("9 / 15", d.sku, 72)}${T.venFinal ? fecha(T.fven, d.vence) : ""}
     <div class="trj-c trj-pie" style="grid-column:1 / 15;font-size:${mm(30)}"><span>${d.vida ? `Vida útil: ${fm(d.vida)} días` : ""}</span></div>
   </div>`;
 }

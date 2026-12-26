@@ -4505,7 +4505,11 @@ const TRJ_TIPOS = {
   CALIDAD: { b: "CALIDAD", titulo: "PNC CALIDAD", altoT: 145.5, uni: true, lab: 36, centro: false, lote: "a. CODIGO DE LOTE (completo, legible)", desc: "b. SKU + DESCRIPCION DEL PRODUCTO", bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)" },
   FRESCURA: { b: "FRESCURA", titulo: "PNC FRESCURA", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" },
   // Sixpacks sueltos que el cliente quiere en bandeja: se mandan al CRM para volverlos a armar. Mismos datos que PNC frescura.
-  BANDEJAS: { b: "BANDEJAS", titulo: "HACER BANDEJAS", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" }
+  BANDEJAS: { b: "BANDEJAS", titulo: "HACER BANDEJAS", altoT: 145.5, uni: true, lab: 36, centro: false, fres: true, bloqueo: "VENCIMIENTO MENOS LOS DÍAS DE T2" },
+  // Baja / destrucción: el formato trae sus propias letras (a = el título) y el vencimiento va al final
+  DESTRUCCION: { b: "DESTRUCCIÓN", titulo: "a. BAJA / DESTRUCCION", altoT: 145.5, uni: true, lab: 36, centro: false, bloqueo: "HOY (DÍA EN QUE SE HACE LA TARJETA)",
+    lote: "b. CODIGO DE LOTE (completo, legible)", desc: "c. SKU + DESCRIPCION DEL PRODUCTO", sol: "d. SOLICITANTE BLOQUEO (Nombre completo)",
+    fenv: "e.1 FECHA ENVASADO (ddmmaaaa)", fbloq: "e.2 FECHA BLOQUEO (ddmmaaaa)", fven: "f. CADUCIDAD/VENCIMIENTO/CONS.PREFERENTE", venFinal: true }
 };
 function trjEstado() {
   // Por defecto PNC Calidad y por estiba
@@ -4562,11 +4566,11 @@ function trjHtml(d) {
   return `<div class="trj" data-w="${P.w}" data-h="${P.h}" style="width:${P.w}mm;height:${P.h}mm;grid-template-columns:${TRJ_COLS.map(w => w + "fr").join(" ")};grid-template-rows:${filas.map(mm).join(" ")}">
     <div class="trj-c trj-cab" style="grid-column:1 / 15;font-size:${mm(26)}"><span>MA-APP4-VPOQ-A5-101-TAG ID / v1.2 / 2021 05 16</span><img src="vendor/tarjeta-logo.png" alt=""></div>
     ${celda("1 / 15", "PRODUCTO BLOQUEADO", 100, "tt ce")}${celda("1 / 15", h(T.titulo), 100, "tt ce")}
-    ${fila(T.lote || "a. CODIGO DE LOTE", d.lote)}${fila(T.desc || "b. DESCRIPCION DEL PRODUCTO", d.desc)}${fila("c. SOLICITANTE BLOQUEO", d.sol)}
-    ${fila("d. FECHA ENVASADO (ddmmaaaa)", trjDmy(d.env))}${fila("e. FECHA BLOQUEO (ddmmaaaa)", trjDmy(d.bloq))}${fila("f. FECHA VENCIMIENTO (ddmmaaaa)", trjDmy(d.vence))}
+    ${fila(T.lote || "a. CODIGO DE LOTE", d.lote)}${fila(T.desc || "b. DESCRIPCION DEL PRODUCTO", d.desc)}${fila(T.sol || "c. SOLICITANTE BLOQUEO", d.sol)}
+    ${fila(T.fenv || "d. FECHA ENVASADO (ddmmaaaa)", trjDmy(d.env))}${fila(T.fbloq || "e. FECHA BLOQUEO (ddmmaaaa)", trjDmy(d.bloq))}${T.venFinal ? "" : fila(T.fven || "f. FECHA VENCIMIENTO (ddmmaaaa)", trjDmy(d.vence))}
     ${tq ? lb("1 / 5", "#TOTAL PALLETS", 36) + vl("5 / 9", trjN(d.pallets), 72) + lb("9 / 12", "#TOTAL CAJAS", 28) + vl("12 / 15", trjN(d.cajas), 72)
       : lb("1 / 4", "#TOTAL PALLETS", 28) + vl("4 / 5", trjN(d.pallets), 48) + lb("5 / 8", "# TOTAL CAJAS", 28) + vl("8 / 9", trjN(d.cajas), 48) + lb("9 / 12", "# TOTAL UNIDADES", 28) + vl("12 / 15", trjN(d.uni), 72)}
-    ${lb("1 / 9", "CODIGO PRODUCTO (WMS/SAP)", 36) + vl("9 / 15", d.sku, 72)}
+    ${lb("1 / 9", "CODIGO PRODUCTO (WMS/SAP)", 36) + vl("9 / 15", d.sku, 72)}${T.venFinal ? fila(T.fven, trjDmy(d.vence)) : ""}
     <div class="trj-c trj-pie" style="grid-column:1 / 15;font-size:${mm(30)}"><span>${d.vida ? `Vida útil: ${fm(d.vida)} días` : ""}</span></div>
   </div>`;
 }
